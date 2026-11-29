@@ -23,7 +23,7 @@
   const SECTIONS = { hero: 'Начален екран', story: 'Нашата история', values: 'Нашето обещание', shop: 'Магазин', subscribe: 'Абонамент',
     gallery: 'Галерия', media: 'В медиите', blog: 'Блог', locations: 'Обекти', contact: 'Контакти', footer: 'Футър', article: 'Статии от блога' };
   const DEVICES = { mobile: 'Телефон', tablet: 'Таблет', desktop: 'Компютър' };
-  const TITLES = { home: 'Табло', orders: 'Поръчки', subs: 'Абонаменти', calendar: 'Доставки по абонаменти', messages: 'Запитвания', stats: 'Статистика', carts: 'Изоставени кошници', products: 'Продукти и промоции', plans: 'Абонаментни планове' };
+  const TITLES = { home: 'Табло', orders: 'Поръчки', ships: 'Пратки', subs: 'Абонаменти', calendar: 'Доставки по абонаменти', messages: 'Запитвания', stats: 'Статистика', carts: 'Изоставени кошници', products: 'Продукти и промоции', plans: 'Абонаментни планове' };
   const COURIER = { econt: 'Еконт', speedy: 'Спиди', pigeon: 'Pigeon Express' };
   /* как и къде се получава поръчката — с думи */
   const deliveryText = o => o.delivery === 'pickup' ? 'Вземане от обект: ' + (o.pickup_place || '—')
@@ -33,7 +33,7 @@
   const badge = (map, st) => { const m = map[st] || [st, 'off']; return `<span class="badge badge--${m[1]}">${esc(m[0])}</span>`; };
 
   const S = { view: 'home', range: 7, orders: [], subs: [], msgs: [], deliveries: [], events: [], stats: null, products: [], plans: [], banner: null,
-              orderFilter: 'all', orderSearch: '', calMonth: null };
+              shipments: [], courierCfg: null, lb: null, drawerOrder: null, orderFilter: 'all', orderSearch: '', calMonth: null };
 
   /* ====================================================================== вход */
   const loginEl = $('#login'), appEl = $('#app');
@@ -78,13 +78,15 @@
       D.select('events', { filters: [['created_at', 'gte', from]], order: 'created_at.asc',
         columns: 'created_at,session_id,visitor_id,type,name,path,device,referrer,data' }),
       D.select('products', { order: 'sort.asc' }), D.select('plans', { order: 'sort.asc' }),
-      D.select('site_settings', { order: 'key.asc' })
+      D.select('site_settings', { order: 'key.asc' }),
+      D.select('shipments').catch(err => { if (err && err.auth) throw err; return []; })
     ]).then(r => {
       S.orders = r[0]; S.subs = r[1]; S.msgs = r[2]; S.deliveries = r[3]; S.events = r[4];
-      S.products = r[5]; S.plans = r[6];
+      S.products = r[5]; S.plans = r[6]; S.shipments = r[8] || [];
       const bn = (r[7] || []).find(x => x.key === 'promo_banner'); S.banner = bn ? bn.value : null;
       S.stats = analyze(S.events);
       render();
+      ensureCfg().then(() => { if (S.view === 'ships') renderQuiet(); }).catch(() => {});
     }).catch(err => {
       if (err && err.auth) return showLogin(err.message);
       $('#view').innerHTML = `<div class="card"><div class="empty">Данните не се заредиха: ${esc(err && err.message || err)}<br><br>Ако току-що сте създали базата, проверете дали сте пуснали <b>supabase/schema.sql</b> и дали имейлът ви е в таблицата <b>admins</b>.</div></div>`;
@@ -359,13 +361,13 @@
     if (compact) {
       return '<div class="tablewrap"><table><tbody>' + rows.map(o => `<tr class="rowlink" data-order="${esc(o.id)}" tabindex="0">
         <td>${esc(o.customer_name)}<small><span class="mono">${esc(o.code)}</span> · ${esc(fmtShort(o.created_at))}</small></td>
-        <td class="num">${money(o.total)}</td><td class="num">${badge(ORDER_ST, o.status)}</td></tr>`).join('') + '</tbody></table></div>';
+        <td class="num">${money(o.total)}</td><td class="num">${badge(ORDER_ST, o.status)}${shipMini(o)}</td></tr>`).join('') + '</tbody></table></div>';
     }
     return `<div class="tablewrap"><table><thead><tr><th>Номер</th><th>Дата</th><th>Клиент</th><th>Продукти</th><th class="num">Сума</th><th>Статус</th></tr></thead><tbody>` +
       rows.map(o => `<tr class="rowlink" data-order="${esc(o.id)}" tabindex="0"><td class="mono">${esc(o.code)}</td><td>${esc(fmtDT(o.created_at))}</td>
         <td>${esc(o.customer_name)}<small>${esc(o.phone)}</small></td>
         <td>${(o.items || []).map(i => esc(i.name) + ' × ' + esc(i.qty)).join('<br>')}<small>${esc(deliveryText(o))}</small></td>
-        <td class="num">${money(o.total)}</td><td>${badge(ORDER_ST, o.status)}</td></tr>`).join('') + '</tbody></table></div>';
+        <td class="num">${money(o.total)}</td><td>${badge(ORDER_ST, o.status)}${shipMini(o)}</td></tr>`).join('') + '</tbody></table></div>';
   }
   function viewOrders() {
     const counts = { all: S.orders.length };
@@ -748,8 +750,8 @@
 
   /* ====================================================================== чекмедже */
   const drawer = $('#drawer'), panel = $('#drawerPanel');
-  function openDrawer(html) { panel.innerHTML = html; drawer.classList.add('open'); drawer.setAttribute('aria-hidden', 'false'); const c = $('.drawer__close', panel); if (c) c.focus(); }
-  function closeDrawer() { drawer.classList.remove('open'); drawer.setAttribute('aria-hidden', 'true'); }
+  function openDrawer(html) { S.drawerOrder = null; panel.innerHTML = html; drawer.classList.add('open'); drawer.setAttribute('aria-hidden', 'false'); const c = $('.drawer__close', panel); if (c) c.focus(); }
+  function closeDrawer() { drawer.classList.remove('open'); drawer.setAttribute('aria-hidden', 'true'); S.drawerOrder = null; }
   const contactBtns = (phone, email) => `<div class="actions">
       ${phone ? `<a class="btn btn--green btn--sm" href="tel:${esc(digits(phone))}">Обади се</a>
       <a class="btn btn--ghost btn--sm" href="viber://chat?number=${encodeURIComponent(intl(phone))}">Viber</a>
@@ -758,6 +760,7 @@
 
   function orderDrawer(id) {
     const o = S.orders.find(x => x.id === id); if (!o) return;
+    if (!S.lb || S.lb.orderId !== o.id) lbInit(o); else lbRead();
     openDrawer(`<div class="drawer__head"><div><h2>Поръчка ${esc(o.code)}</h2><span class="note">${esc(fmtDT(o.created_at))}</span></div><button class="drawer__close" data-close-drawer aria-label="Затвори">✕</button></div>
       <div>${badge(ORDER_ST, o.status)}</div>
       <dl class="kv"><dt>Клиент</dt><dd>${esc(o.customer_name)}</dd><dt>Телефон</dt><dd>${esc(o.phone)}</dd>${o.email ? `<dt>Имейл</dt><dd>${esc(o.email)}</dd>` : ''}
@@ -771,10 +774,13 @@
         <li><span>Стоки</span><b>${money(o.total)}</b></li>
         ${o.delivery_price ? `<li><span>Доставка</span><b>${money(o.delivery_price)}</b></li>` : ''}
         <li><span>Общо</span><b class="sum">${money((+o.total || 0) + (+o.delivery_price || 0))}</b></li></ul>
+      <section class="ships" id="shipSec">${shipSection(o)}</section>
       <div class="field">Смени статуса<div class="actions">${Object.keys(ORDER_ST).map(k => `<button class="btn ${o.status === k ? 'btn--green' : 'btn--ghost'} btn--sm" data-ostatus="${k}" data-id="${esc(o.id)}">${esc(ORDER_ST[k][0])}</button>`).join('')}</div></div>
       <label class="field">Вътрешна бележка (вижда я само собственикът)<textarea id="oNote" maxlength="2000">${esc(o.admin_note || '')}</textarea></label>
       <div class="actions"><button class="btn btn--primary btn--sm" data-onote="${esc(o.id)}">Запази бележката</button>
         <button class="btn btn--danger btn--sm" data-odel="${esc(o.id)}">Изтрий поръчката</button></div>`);
+    S.drawerOrder = o.id;                 /* след openDrawer — той го нулира за другите чекмеджета */
+    afterShipPaint(o);
   }
   function subDrawer(id) {
     const s = S.subs.find(x => x.id === id); if (!s) return;
@@ -797,16 +803,457 @@
         <button class="btn btn--danger btn--sm" data-sdel="${esc(s.id)}">Изтрий</button></div>`);
   }
 
+  /* ====================================================================== пратки и товарителници (Еконт, Спиди) */
+  /* Всичко минава през функцията supabase/functions/courier: тя държи акаунтите и говори с куриерите. */
+  const SHIPPERS = { econt: 'Еконт', speedy: 'Спиди' };
+  const LOGOS = { econt: ['img/couriers/econt.svg', 86, 18], speedy: ['img/couriers/speedy.png', 54, 24], pigeon: ['img/couriers/pigeon.svg', 70, 24] };
+  const logo = c => LOGOS[c] ? `<img class="lg-${c}" src="${LOGOS[c][0]}" alt="${esc(COURIER[c] || c)}" width="${LOGOS[c][1]}" height="${LOGOS[c][2]}" />` : esc(COURIER[c] || c);
+  const trackUrl = s => s.courier === 'econt' ? 'https://www.econt.com/services/track-shipment/' + encodeURIComponent(s.number)
+    : s.courier === 'speedy' ? 'https://www.speedy.bg/bg/track-shipment?shipmentNumber=' + encodeURIComponent(s.number) : 'https://track.pigeonexpress.com/';
+  const call = (action, payload) => D.callFunction('courier', '', Object.assign({ action: action }, payload || {}));
+  const normCity = s => String(s || '').trim().toLowerCase().replace(/^(гр\.|с\.|град|село)\s*/, '');
+  const cur = (n, c) => c && c !== 'EUR' ? (Math.round((+n || 0) * 100) / 100).toLocaleString('bg-BG') + ' ' + c : money(n);
+  const fmtDate = iso => new Date(iso).toLocaleDateString('bg-BG', { weekday: 'short', day: 'numeric', month: 'long' });
+  const shipsOf = id => S.shipments.filter(s => s.order_id === id).sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+  const liveShip = s => !s.cancelled_at;
+  /* цвят и текст на статуса */
+  function shipState(s) {
+    if (s.cancelled_at) return ['Анулирана', 'off'];
+    if (s.delivered_at) return [s.status || 'Доставена', 'ok'];
+    if (s.final) return [s.status || 'Приключила', 'new'];               /* върната, унищожена… */
+    if (s.manual) return [s.status || 'Въведена ръчно', 'info'];
+    return [s.status || 'Създадена', /подготвена|създадена|очаква/i.test(s.status || 'създадена') ? 'warn' : 'info'];
+  }
+  const shipBadge = s => badge({ x: shipState(s) }, 'x');
+  function shipMini(o) {
+    const s = shipsOf(o.id).find(liveShip);
+    return s ? `<small class="shipmini">${esc(COURIER[s.courier] || s.courier)} · ${esc(shipState(s)[0])}${s.env === 'demo' ? ' (тест)' : ''}</small>` : '';
+  }
+
+  /* --- настройките на куриерите (без паролите — те не излизат от сървъра) --- */
+  let cfgP = null;
+  function ensureCfg(force) {
+    if (D.mode !== 'supabase') return Promise.resolve(null);
+    if (!cfgP || force) cfgP = call('settings').then(r => { S.courierCfg = r; return r; }).catch(err => { cfgP = null; throw err; });
+    return cfgP;
+  }
+
+  /* --- офиси за избор (публичните списъци, същите като във формата за поръчка) --- */
+  const OFFICES = {};
+  function officesFor(courier) {
+    if (!OFFICES[courier]) {
+      OFFICES[courier] = (courier === 'econt'
+        ? fetch('https://ee.econt.com/services/Nomenclatures/NomenclaturesService.getOffices.json', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ countryCode: 'BGR' }) })
+            .then(r => { if (!r.ok) throw new Error('econt ' + r.status); return r.json(); })
+            .then(d => (d.offices || []).filter(o => !o.isMPS && o.address && o.address.city && o.address.city.name)
+              .map(o => ({ code: String(o.code), name: o.name, aps: !!o.isAPS, city: o.address.city.name, addr: String(o.address.fullAddress || '').trim() })))
+        : D.publicSelect('courier_offices', { columns: 'code,name,city,address,kind', filters: [['courier', 'eq', courier]], order: 'code.asc', all: true })
+            .then(rows => rows.map(r => ({ code: String(r.code), name: r.name, aps: r.kind === 'automat', city: r.city, addr: String(r.address || '') }))))
+        .catch(err => { delete OFFICES[courier]; throw err; });
+    }
+    return OFFICES[courier];
+  }
+  const officeText = o => (o.aps ? 'Автомат: ' : '') + o.name + (o.addr ? ' — ' + o.addr : '') + ' (№ ' + o.code + ')';
+  function officeFields(px, city, code, label) {
+    return `<div class="fields2">
+        <label class="field">${esc(label || 'Населено място')}<input id="${px}City" list="${px}Cities" value="${esc(city || '')}" autocomplete="off" placeholder="започнете да пишете" /><datalist id="${px}Cities"></datalist></label>
+        <label class="field">Офис или автомат<select id="${px}Office" data-code="${esc(code || '')}"><option value="">Зареждане на офисите…</option></select></label>
+      </div>`;
+  }
+  function fillOffices(px, courier) {
+    const sel = $('#' + px + 'Office'); if (!sel) return;
+    officesFor(courier).then(list => {
+      const sel2 = $('#' + px + 'Office'), cityEl = $('#' + px + 'City'); if (!sel2 || !cityEl) return;
+      const dl = $('#' + px + 'Cities');
+      if (dl && dl.dataset.for !== courier) {
+        dl.dataset.for = courier;
+        dl.innerHTML = Array.from(new Set(list.map(o => o.city))).sort((a, b) => a.localeCompare(b, 'bg')).map(c => `<option value="${esc(c)}"></option>`).join('');
+      }
+      const key = normCity(cityEl.value), want = sel2.dataset.code;
+      const hits = key ? list.filter(o => normCity(o.city) === key).sort((a, b) => (a.aps - b.aps) || a.name.localeCompare(b.name, 'bg')) : [];
+      const keep = want && list.find(o => o.code === want);
+      const opts = (keep && hits.indexOf(keep) < 0 ? [keep] : []).concat(hits);
+      sel2.innerHTML = opts.length
+        ? `<option value="">— изберете (${opts.length}) —</option>` + opts.map(o => `<option value="${esc(o.code)}"${o.code === want ? ' selected' : ''}>${esc(officeText(o))}</option>`).join('')
+        : `<option value="">${key ? 'Няма офис на ' + esc(COURIER[courier]) + ' в това населено място' : 'Първо изберете населено място'}</option>`;
+      if (!want && hits.length === 1) { sel2.value = hits[0].code; sel2.dataset.code = hits[0].code; }
+    }).catch(() => { const s2 = $('#' + px + 'Office'); if (s2) s2.innerHTML = '<option value="">Списъкът с офиси не се зареди</option>'; });
+  }
+  const pickedOfficeName = px => { const sel = $('#' + px + 'Office'); return sel && sel.value ? sel.options[sel.selectedIndex].text : ''; };
+
+  /* --- формата за нова товарителница в поръчката --- */
+  function lbInit(o) {
+    const c = SHIPPERS[o.courier] ? o.courier : 'econt', st = S.courierCfg && S.courierCfg.settings;
+    S.lb = { orderId: o.id, courier: c, to: o.delivery === 'address' ? 'address' : 'office',
+      city: o.city || '', office: SHIPPERS[o.courier] && o.delivery === 'office' ? (o.office_code || '') : '', postCode: '', address: o.address || '',
+      name: o.customer_name || '', phone: o.phone || '', weight: o.weight_kg || 1, packs: 1, cod: +o.total || 0,
+      contents: st ? st.contents : 'Ябълки', pay: st ? !!st.payAfterAccept : false, quote: null, err: '', busy: false };
+  }
+  function lbRead() {
+    const L = S.lb; if (!L || !$('#lbName')) return L;
+    const v = id => { const el = $('#' + id); return el ? el.value.trim() : null; };
+    if (v('lbCity') != null) L.city = v('lbCity');
+    if ($('#lbOffice')) L.office = $('#lbOffice').dataset.code || '';     /* и докато списъкът още се зарежда */
+    if (v('lbPost') != null) L.postCode = v('lbPost');
+    if (v('lbAddr') != null) L.address = v('lbAddr');
+    L.name = v('lbName'); L.phone = v('lbPhone'); L.contents = v('lbContents');
+    L.weight = numOr(v('lbWeight'), 0); L.packs = Math.round(numOr(v('lbPacks'), 1)); L.cod = numOr(v('lbCod'), 0);
+    L.pay = checked('lbPay');
+    return L;
+  }
+  function lbForm() {
+    const L = S.lb, o = S.orders.find(x => x.id === L.orderId) || {};
+    return { courier: L.courier, to: L.to, office: L.to === 'office' ? L.office : '', officeName: L.to === 'office' ? pickedOfficeName('lb') : '',
+      city: L.city, postCode: L.postCode, address: L.to === 'address' ? L.address : '', name: L.name, phone: L.phone,
+      weight: L.weight, packs: L.packs, cod: L.cod, contents: L.contents, payAfterAccept: L.pay, note: o.note || '' };
+  }
+  function quoteHtml(q) {
+    return `<ul class="items">${(q.lines || []).map(l => `<li><span>${esc(l.text)}</span><b>${cur(l.price, q.currency)}</b></li>`).join('')}
+      <li><span>Доставка<small>плаща получателят при получаване</small></span><b class="sum">${cur(q.price, q.currency)}</b></li></ul>
+      ${q.expected ? `<p class="note">Очаквана доставка: ${esc(fmtDate(q.expected))}</p>` : ''}`;
+  }
+  function lbHtml() {
+    const L = S.lb, cfg = S.courierCfg, o = S.orders.find(x => x.id === L.orderId) || {};
+    const demo = L.courier === 'econt' && cfg && cfg.settings.econt.demo;
+    const noAcc = cfg && !demo && !(cfg.accounts[L.courier] || {}).set;
+    const noSender = cfg && !(cfg.settings.sender.name && cfg.settings.sender.phone);
+    const seg = (name, val, items) => `<div class="seg" role="radiogroup">${items.map(it => `<label><input type="radio" name="${name}" value="${it[0]}"${val === it[0] ? ' checked' : ''} /><span>${it[1]}</span></label>`).join('')}</div>`;
+    return `${o.courier === 'pigeon' ? '<p class="demo-note">Клиентът е избрал Pigeon Express — с него няма връзка. Изпратете с Еконт или Спиди (изберете офис отново) или въведете номер от сайта на Pigeon най-долу.</p>' : ''}
+      ${seg('lbCourier', L.courier, Object.keys(SHIPPERS).map(k => [k, logo(k)]))}
+      ${seg('lbTo', L.to, [['office', 'До офис / автомат'], ['address', 'До адрес']])}
+      ${L.to === 'office' ? officeFields('lb', L.city, L.office)
+        : `<div class="fields2"><label class="field">Населено място<input id="lbCity" value="${esc(L.city)}" maxlength="120" /></label>
+             <label class="field">Пощенски код (по желание)<input id="lbPost" value="${esc(L.postCode)}" inputmode="numeric" maxlength="10" /></label></div>
+           <label class="field">Адрес<textarea id="lbAddr" maxlength="300">${esc(L.address)}</textarea></label>`}
+      <div class="fields2"><label class="field">Получател<input id="lbName" value="${esc(L.name)}" maxlength="120" /></label>
+        <label class="field">Телефон<input id="lbPhone" value="${esc(L.phone)}" inputmode="tel" maxlength="30" /></label></div>
+      <div class="fields3"><label class="field">Тегло, кг<input id="lbWeight" value="${esc(String(L.weight).replace('.', ','))}" inputmode="decimal" /></label>
+        <label class="field">Пакети<input id="lbPacks" value="${esc(L.packs)}" inputmode="numeric" /></label>
+        <label class="field">Наложен платеж, €<input id="lbCod" value="${esc(String(L.cod).replace('.', ','))}" inputmode="decimal" /></label></div>
+      <label class="field">Съдържание<input id="lbContents" value="${esc(L.contents)}" maxlength="100" /></label>
+      <label class="check"><input type="checkbox" id="lbPay"${L.pay ? ' checked' : ''} /> Преглед преди плащане</label>
+      ${demo ? '<p class="demo-note">Еконт е в <b>тестов режим</b> — товарителницата ще е пробна, не истинска. Сменя се в <button class="linkbtn" data-scfg>Настройки на куриерите</button>.</p>' : ''}
+      ${noAcc ? `<p class="demo-note">Няма въведен акаунт за ${esc(COURIER[L.courier])}. Въведете го в <button class="linkbtn" data-scfg>Настройки на куриерите</button>.</p>` : ''}
+      ${noSender ? '<p class="demo-note">Липсват име и телефон на подателя — попълнете ги в <button class="linkbtn" data-scfg>Настройки на куриерите</button>.</p>' : ''}
+      ${L.quote ? quoteHtml(L.quote) : ''}
+      <p class="login__error" role="alert"${L.err ? '' : ' hidden'}>${esc(L.err)}</p>
+      <div class="actions"><button class="btn btn--ghost btn--sm" data-lb="quote"${L.busy ? ' disabled' : ''}>Изчисли цена</button>
+        <button class="btn btn--green btn--sm" data-lb="create"${L.busy ? ' disabled' : ''}>${L.busy === 'create' ? 'Създаване…' : 'Създай товарителница'}</button></div>
+      <details class="lbmanual"${o.courier === 'pigeon' ? ' open' : ''}><summary>Имам номер на товарителница от другаде</summary>
+        <div class="fields2"><label class="field">Куриер<select id="mnCourier">${Object.keys(COURIER).map(k => `<option value="${k}"${(o.courier || 'econt') === k ? ' selected' : ''}>${esc(COURIER[k])}</option>`).join('')}</select></label>
+          <label class="field">Номер<input id="mnNumber" maxlength="40" class="mono" /></label></div>
+        <div class="actions"><button class="btn btn--ghost btn--sm" data-lb="manual">Запази номера</button></div></details>`;
+  }
+  function shipCard(s) {
+    const ev = (s.events || []).slice().reverse();
+    const row = e => `<li><time>${esc(e.time ? fmtDT(e.time) : '')}</time><span>${esc(e.text)}</span>${e.place ? `<small>${esc(e.place)}</small>` : ''}</li>`;
+    const canCancel = !s.cancelled_at && !s.final && !s.delivered_at;
+    return `<article class="ship${s.cancelled_at ? ' ship--off' : ''}${s.env === 'demo' ? ' ship--demo' : ''}">
+      <div class="ship__head">${logo(s.courier)}<span class="ship__num"><b class="mono">${esc(s.number)}</b><span class="note">създадена ${esc(fmtDT(s.created_at))}</span></span>${shipBadge(s)}</div>
+      ${s.env === 'demo' ? '<p class="note"><b>Пробна товарителница</b> от тестовата система на Еконт — не е истинска пратка.</p>' : ''}
+      <dl class="kv">${s.receiver ? `<dt>До</dt><dd>${esc(s.receiver)}</dd>` : ''}
+        <dt>Наложен платеж</dt><dd>${s.cod_amount ? money(s.cod_amount) : 'няма'}</dd>
+        ${s.price != null ? `<dt>Доставка</dt><dd>${cur(s.price, s.currency)} <span class="note">— плаща получателят</span></dd>` : ''}
+        ${s.weight_kg ? `<dt>Тегло</dt><dd>${esc(String(+s.weight_kg).replace('.', ','))} кг${s.packs > 1 ? ', ' + esc(s.packs) + ' пакета' : ''}</dd>` : ''}
+        ${s.delivered_at ? `<dt>Доставена</dt><dd>${esc(fmtDT(s.delivered_at))}</dd>` : s.expected_at && !s.final ? `<dt>Очаквана</dt><dd>${esc(fmtDate(s.expected_at))}</dd>` : ''}
+        ${s.tracked_at && !s.manual ? `<dt>Проверено</dt><dd class="note">${esc(fmtDT(s.tracked_at))}</dd>` : ''}</dl>
+      ${ev.length ? `<ol class="tl">${ev.slice(0, 4).map(row).join('')}</ol>${ev.length > 4 ? `<details class="tlmore"><summary>Още ${ev.length - 4} събития</summary><ol class="tl">${ev.slice(4).map(row).join('')}</ol></details>` : ''}` : ''}
+      <div class="actions">
+        ${s.manual || s.cancelled_at ? '' : s.courier === 'econt' && s.pdf_url ? `<a class="btn btn--primary btn--sm" href="${esc(s.pdf_url)}" target="_blank" rel="noopener">Етикет (PDF)</a>` : s.courier === 'speedy' ? `<button class="btn btn--primary btn--sm" data-spdf="${esc(s.id)}">Етикет (PDF)</button>` : ''}
+        ${s.cancelled_at || s.env === 'demo' ? '' : `<a class="btn btn--ghost btn--sm" href="${esc(trackUrl(s))}" target="_blank" rel="noopener">Проследяване при куриера</a>`}
+        ${s.manual || s.cancelled_at || s.final ? '' : `<button class="btn btn--ghost btn--sm" data-strack="${esc(s.id)}">Обнови статуса</button>`}
+        ${canCancel ? `<button class="btn btn--danger btn--sm" data-scancel="${esc(s.id)}">Анулирай</button>` : ''}
+      </div></article>`;
+  }
+  function shipSection(o) {
+    const list = shipsOf(o.id), live = list.filter(liveShip), old = list.filter(s => !liveShip(s));
+    const form = `<div class="lb" id="lbBox">${lbHtml()}</div>`;
+    return `<h3 class="ships__title">Доставка с куриер</h3>
+      ${live.map(shipCard).join('')}
+      ${live.length ? `<details class="lbmore"><summary>Нова товарителница за същата поръчка</summary>${form}</details>`
+        : o.delivery === 'pickup' ? `<p class="note">Клиентът ще вземе поръчката от обект.</p><details class="lbmore"><summary>Изпрати все пак с куриер</summary>${form}</details>` : form}
+      ${old.length ? `<details class="lbmore"><summary>Анулирани (${old.length})</summary>${old.map(shipCard).join('')}</details>` : ''}`;
+  }
+  /* след като чекмеджето с поръчката е нарисувано */
+  function afterShipPaint(o) {
+    if (D.mode !== 'supabase') return;
+    if ($('#lbOffice')) fillOffices('lb', S.lb.courier);
+    if (!S.courierCfg) ensureCfg().then(() => { if (S.drawerOrder === o.id) { lbRead(); lbPaint(); } }).catch(() => {});
+    autoTrack(shipsOf(o.id));
+  }
+  function lbPaint() {
+    const box = $('#lbBox'); if (!box || !S.lb) return;
+    box.innerHTML = lbHtml();
+    if ($('#lbOffice')) fillOffices('lb', S.lb.courier);
+  }
+  /* след промяна: пратките и статусите на поръчките може да са се сменили */
+  function reloadShips() {
+    return Promise.all([D.select('shipments'), D.select('orders')]).then(r => {
+      S.shipments = r[0]; S.orders = r[1];
+      if (S.view === 'ships' || S.view === 'orders' || S.view === 'home') { const y = window.scrollY; renderQuiet(); window.scrollTo(0, y); }
+      if (S.drawerOrder && S.orders.some(o => o.id === S.drawerOrder)) {     /* отворената поръчка — на същото място */
+        const y = panel.scrollTop; orderDrawer(S.drawerOrder); panel.scrollTop = y;
+      }
+    });
+  }
+  let renderingQuiet = false;
+  function renderQuiet() { renderingQuiet = true; try { render(); } finally { renderingQuiet = false; } }
+
+  /* --- проследяване: при отваряне се обновяват пратките, проверени преди повече от 15 минути --- */
+  const autoAt = {};
+  function autoTrack(list) {
+    if (D.mode !== 'supabase' || renderingQuiet) return;
+    const now = Date.now();
+    const ids = list.filter(s => !s.manual && !s.final && !s.cancelled_at && (!s.tracked_at || now - new Date(s.tracked_at).getTime() > 15 * 60000) && !(autoAt[s.id] > now - 10 * 60000))
+      .map(s => { autoAt[s.id] = now; return s.id; });
+    if (ids.length) trackShips(ids, true);
+  }
+  function trackShips(ids, quiet) {
+    return call('track', ids ? { ids: ids } : {}).then(r => {
+      if (!quiet) toast(r.skipped ? 'Статусите са обновени преди малко' : (r.errors && r.errors.length ? r.errors[0] : 'Статусите са обновени'));
+      if ((r.updated || []).length || !quiet) return reloadShips();
+    }).catch(err => { if (!quiet) { if (err && err.auth) showLogin(err.message); else toast('Грешка: ' + (err && err.message || err)); } });
+  }
+
+  function lbAction(kind) {
+    const L = lbRead(); if (!L) return;
+    const o = S.orders.find(x => x.id === L.orderId); if (!o) return;
+    if (kind === 'manual') {
+      const number = $('#mnNumber').value.trim(), courier = $('#mnCourier').value;
+      if (!number) return toast('Въведете номера на товарителницата');
+      return guard(call('manual', { order_id: o.id, courier: courier, number: number }))
+        .then(() => { toast('Номерът е записан'); return reloadShips(); }).catch(() => {});
+    }
+    if (L.to === 'office' && !L.office) { L.err = 'Изберете офис или автомат.'; return lbPaint(); }
+    if (L.to === 'address' && (!L.city || !L.address)) { L.err = 'Въведете населено място и адрес.'; return lbPaint(); }
+    if (kind === 'create') {
+      const live = shipsOf(o.id).filter(liveShip);
+      const what = (COURIER[L.courier]) + (L.to === 'office' ? ' до офис' : ' до адрес') + ', наложен платеж ' + money(L.cod);
+      if (!confirm((live.length ? 'Поръчката вече има товарителница. Да създам ли ВТОРА? ' : 'Да създам ли товарителница? ') + what)) return;
+    }
+    const form = lbForm();                                   /* преди прерисуването: името на офиса е в менюто */
+    L.err = ''; L.busy = kind; if (kind === 'quote') L.quote = null; lbPaint();
+    call(kind, { order_id: o.id, form: form, again: kind === 'create' && shipsOf(o.id).some(liveShip) })
+      .then(r => {
+        L.busy = false;
+        if (kind === 'quote') { L.quote = r.quote; lbPaint(); return; }
+        toast('Товарителницата е създадена: № ' + r.shipment.number);
+        L.quote = null;
+        return reloadShips();
+      })
+      .catch(err => { L.busy = false; if (err && err.auth) return showLogin(err.message); L.err = err && err.message || 'Неуспешно.'; lbPaint(); });
+  }
+  function cancelShip(id) {
+    const s = S.shipments.find(x => x.id === id); if (!s) return;
+    if (!confirm('Да анулирам ли товарителница № ' + s.number + (s.manual ? '? (тя е въведена ръчно — анулирайте я и при куриера)' : ' при ' + COURIER[s.courier] + '?'))) return;
+    guard(call('cancel', { id: id })).then(() => { toast('Товарителницата е анулирана'); return reloadShips(); }).catch(() => {});
+  }
+  /* PDF на Спиди идва като файл: прозорецът се отваря веднага (иначе браузърът го спира), после се пълни */
+  function openPdf(id) {
+    const w = window.open('', '_blank');
+    if (w) w.document.write('<p style="font:16px sans-serif;padding:2rem">Зареждане на етикета…</p>');
+    guard(call('pdf', { id: id })).then(r => {
+      if (r.url) { if (w) w.location.href = r.url; else window.open(r.url, '_blank'); return; }
+      const bin = atob(r.pdf), bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+      if (w) w.location.href = url;
+      else { const a = document.createElement('a'); a.href = url; a.download = r.name || 'tovaritelnica.pdf'; document.body.appendChild(a); a.click(); a.remove(); }
+      setTimeout(() => URL.revokeObjectURL(url), 120000);
+    }).catch(() => { if (w) w.close(); });
+  }
+
+  /* --- изглед „Пратки“ --- */
+  function viewShips() {
+    if (!S.courierCfg && D.mode === 'supabase') ensureCfg().then(() => { if (S.view === 'ships') renderQuiet(); }).catch(() => {});
+    const cfg = S.courierCfg, list = S.shipments.slice().sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+    const real = list.filter(s => s.env !== 'demo' && liveShip(s));
+    const moving = real.filter(s => !s.final && !s.delivered_at);
+    const month = Date.now() - 30 * 86400000;
+    const delivered = real.filter(s => s.delivered_at && new Date(s.delivered_at).getTime() > month);
+    const trouble = real.filter(s => s.final && !s.delivered_at);
+    const setup = cfg && (!cfg.settings.sender.name || (!cfg.accounts.econt.set && !cfg.accounts.speedy.set));
+    const ord = id => S.orders.find(o => o.id === id);
+    return `${setup ? `<div class="card remind"><div class="card__head"><h2>Свържете куриерите</h2><button class="btn btn--green btn--sm" data-scfg>Настройки на куриерите</button></div>
+        <p class="note">За истински товарителници въведете данните на подателя и акаунтите си в e-Econt и Спиди. Дотогава Еконт работи в тестов режим — пробните товарителници не са истински.</p></div>` : ''}
+      <div class="tiles">
+        <div class="tile"><span class="tile__label">В движение</span><span class="tile__value">${num(moving.length)}</span><span class="tile__sub">пратки на път</span></div>
+        <div class="tile"><span class="tile__label">Наложен платеж на път</span><span class="tile__value">${money(moving.reduce((a, s) => a + (+s.cod_amount || 0), 0))}</span><span class="tile__sub">за събиране от куриерите</span></div>
+        <div class="tile"><span class="tile__label">Доставени</span><span class="tile__value">${num(delivered.length)}</span><span class="tile__sub">последните 30 дни</span></div>
+        <div class="tile${trouble.length ? ' tile--accent' : ''}"><span class="tile__label">Върнати / проблемни</span><span class="tile__value">${num(trouble.length)}</span><span class="tile__sub">приключили без доставка</span></div>
+      </div>
+      <div class="card"><div class="card__head"><h2>Всички пратки</h2><div class="actions">
+          <button class="btn btn--ghost btn--sm" data-srefresh>Обнови статусите</button>
+          <button class="btn btn--ghost btn--sm" data-scfg>Настройки на куриерите</button></div></div>
+        ${list.length ? `<div class="tablewrap"><table><thead><tr><th>Създадена</th><th>Поръчка</th><th>Куриер и номер</th><th>Статус</th><th class="num">Нал. платеж</th><th class="num">Доставка</th></tr></thead><tbody>` +
+          list.map(s => { const o = ord(s.order_id); return `<tr class="rowlink" ${o ? `data-sorder="${esc(o.id)}"` : ''} tabindex="0">
+            <td>${esc(fmtDT(s.created_at))}</td>
+            <td>${o ? esc(o.customer_name) + `<small class="mono">${esc(o.code)}</small>` : '<span class="note">изтрита поръчка</span>'}</td>
+            <td>${esc(COURIER[s.courier] || s.courier)}<small class="mono">${esc(s.number)}${s.env === 'demo' ? ' · тест' : ''}${s.manual ? ' · ръчно' : ''}</small></td>
+            <td>${shipBadge(s)}${s.events && s.events.length ? `<small>${esc(s.events[s.events.length - 1].place || '')}</small>` : ''}</td>
+            <td class="num">${s.cod_amount ? money(s.cod_amount) : '—'}</td><td class="num">${s.price != null ? cur(s.price, s.currency) : '—'}</td></tr>`; }).join('') + '</tbody></table></div>'
+          : '<div class="empty">Още няма товарителници. Отворете поръчка и натиснете „Създай товарителница“.</div>'}
+        <p class="note" style="margin-top:1rem">Статусите се обновяват сами 4 пъти на ден и при отваряне на тази страница. Цената на доставката се плаща от получателя.</p></div>`;
+  }
+
+  /* --- настройки на куриерите --- */
+  function cfgDrawer() {
+    openDrawer('<div class="empty">Зареждане…</div>');
+    guard(ensureCfg(true)).then(paintCfg).catch(() => closeDrawer());
+  }
+  function accBox(c) {
+    const a = S.courierCfg.accounts[c] || {};
+    return a.set ? `Свързан акаунт: <b>${esc(a.user)}</b>${a.source === 'env' ? ' (от тайните на функцията в Supabase)' : ''}` : 'Няма въведен акаунт.';
+  }
+  function paintCfg() {
+    const st = S.courierCfg.settings, E = st.econt, P = st.speedy;
+    const fromSel = (id, v, addrLabel) => `<label class="field">Изпращам от<select id="${id}" data-fromsel><option value="office"${v === 'office' ? ' selected' : ''}>Офис на куриера (занасям пратките)</option><option value="address"${v === 'address' ? ' selected' : ''}>${addrLabel}</option></select></label>`;
+    const accForm = (c, help) => `<div class="accbox" id="acc_${c}">${accBox(c)}</div>
+      <div class="fields2"><label class="field">Потребител${help ? ` <span class="note" style="text-transform:none;letter-spacing:0">(${help})</span>` : ''}<input id="${c}User" autocomplete="off" maxlength="120" /></label>
+        <label class="field">Парола<input id="${c}Pass" type="password" autocomplete="new-password" maxlength="200" /></label></div>
+      <div class="actions"><button class="btn btn--green btn--sm" data-acc="${c}">Запази и провери акаунта</button>
+        <button class="btn btn--ghost btn--sm" data-acctest="${c}">Провери връзката</button>
+        ${(S.courierCfg.accounts[c] || {}).source === 'panel' ? `<button class="btn btn--danger btn--sm" data-accdel="${c}">Премахни акаунта</button>` : ''}</div>
+      <div class="accbox" id="test_${c}" hidden></div>`;
+    panel.innerHTML = `<div class="drawer__head"><div><h2>Настройки на куриерите</h2><span class="note">за товарителниците от панела</span></div><button class="drawer__close" data-close-drawer aria-label="Затвори">✕</button></div>
+      <fieldset class="fieldset"><legend>Подател</legend>
+        <label class="field">Име или фирма (както е в договора с куриера)<input id="cfName" maxlength="120" value="${esc(st.sender.name)}" /></label>
+        <div class="fields2"><label class="field">Лице за контакт (при фирма)<input id="cfContact" maxlength="60" value="${esc(st.sender.contact)}" /></label>
+          <label class="field">Телефон<input id="cfPhone" maxlength="30" inputmode="tel" value="${esc(st.sender.phone)}" /></label></div>
+        <label class="field">Имейл (по желание)<input id="cfEmail" type="email" maxlength="160" value="${esc(st.sender.email)}" /></label>
+      </fieldset>
+      <fieldset class="fieldset"><legend>Еконт</legend>
+        ${accForm('econt', 'от e-Econt')}
+        <label class="check"><input type="checkbox" id="cfDemo"${E.demo ? ' checked' : ''} /> Тестов режим — пробни товарителници в demo.econt.com</label>
+        ${fromSel('cfEFrom', E.from, 'Моят адрес (куриерът идва да вземе пратката)')}
+        <div data-from="cfEFrom:office">${officeFields('ce', '', E.office, 'Населено място на офиса')}${E.officeName ? `<p class="note">Сега: ${esc(E.officeName)}</p>` : ''}</div>
+        <div data-from="cfEFrom:address"><div class="fields2"><label class="field">Населено място<input id="cfECity" maxlength="120" value="${esc(E.city)}" /></label>
+          <label class="field">Пощенски код<input id="cfEPost" maxlength="10" inputmode="numeric" value="${esc(E.postCode)}" /></label></div>
+          <label class="field">Адрес<input id="cfEAddr" maxlength="300" value="${esc(E.address)}" placeholder="ул., №, или местност" /></label></div>
+      </fieldset>
+      <fieldset class="fieldset"><legend>Спиди</legend>
+        ${accForm('speedy', 'API акаунт от Спиди')}
+        ${fromSel('cfSFrom', P.from, 'Адреса от договора (куриерът идва да вземе пратката)')}
+        <div data-from="cfSFrom:office">${officeFields('cs', '', P.office, 'Населено място на офиса')}${P.officeName ? `<p class="note">Сега: ${esc(P.officeName)}</p>` : ''}</div>
+        <label class="field">Услуга на Спиди<select id="cfSService"><option value="${esc(P.service)}">${P.service === 505 ? '505 — Стандарт' : esc(P.service)}</option></select></label>
+        <p class="note">Списъкът с услуги излиза след „Провери връзката“.</p>
+      </fieldset>
+      <fieldset class="fieldset"><legend>Пратките</legend>
+        <label class="field">Съдържание по подразбиране<input id="cfContents" maxlength="100" value="${esc(st.contents)}" /></label>
+        <label class="field">Размер на етикета на Спиди<select id="cfPaper"><option value="A6"${st.paper === 'A6' ? ' selected' : ''}>A6 — за термопринтер за етикети</option><option value="A4"${st.paper === 'A4' ? ' selected' : ''}>A4 — за обикновен принтер</option></select></label>
+        <label class="check"><input type="checkbox" id="cfPay"${st.payAfterAccept ? ' checked' : ''} /> Преглед преди плащане (по подразбиране)</label>
+        <label class="check"><input type="checkbox" id="cfAuto"${st.autoStatus ? ' checked' : ''} /> Сменяй статуса на поръчката сам („Изпратена“ / „Завършена“)</label>
+        <p class="note">Наложеният платеж е сумата на поръчката; доставката се плаща от получателя — както пише в общите условия.</p>
+      </fieldset>
+      <p class="login__error" id="cfError" role="alert" hidden></p>
+      <div class="actions"><button class="btn btn--primary btn--sm" data-cfgsave>Запази настройките</button></div>`;
+    drawer.classList.add('open'); drawer.setAttribute('aria-hidden', 'false');
+    syncFrom();
+    fillOffices('ce', 'econt'); fillOffices('cs', 'speedy');
+  }
+  function syncFrom() { $$('[data-from]').forEach(el => { const p = el.dataset.from.split(':'); const s = $('#' + p[0]); el.hidden = !s || s.value !== p[1]; }); }
+  function saveCfg() {
+    const err = $('#cfError'); err.hidden = true;
+    const st = S.courierCfg.settings;
+    const settings = {
+      sender: { name: val('cfName'), contact: val('cfContact'), phone: val('cfPhone'), email: val('cfEmail') },
+      econt: { demo: checked('cfDemo'), from: val('cfEFrom'), office: $('#ceOffice').value || st.econt.office, officeName: pickedOfficeName('ce') || st.econt.officeName,
+        city: val('cfECity'), postCode: val('cfEPost'), address: val('cfEAddr') },
+      speedy: { from: val('cfSFrom'), office: $('#csOffice').value || st.speedy.office, officeName: pickedOfficeName('cs') || st.speedy.officeName, service: +val('cfSService') || 505 },
+      contents: val('cfContents'), paper: val('cfPaper'), payAfterAccept: checked('cfPay'), autoStatus: checked('cfAuto')
+    };
+    if (!settings.sender.name || !settings.sender.phone) { err.textContent = 'Въведете име и телефон на подателя.'; err.hidden = false; return; }
+    if (settings.econt.from === 'office' && !settings.econt.office) { err.textContent = 'Изберете офиса на Еконт, от който изпращате.'; err.hidden = false; return; }
+    if (settings.econt.from === 'address' && (!settings.econt.city || !settings.econt.address)) { err.textContent = 'Въведете адреса, от който изпращате с Еконт.'; err.hidden = false; return; }
+    const btn = $('[data-cfgsave]'); btn.disabled = true;
+    guard(call('save_settings', { settings: settings })).then(r => {
+      S.courierCfg.settings = r.settings; closeDrawer(); toast('Настройките са запазени'); if (S.view === 'ships') renderQuiet();
+    }).catch(e => { btn.disabled = false; if (!(e && e.auth)) { err.textContent = e && e.message || 'Не се запазиха.'; err.hidden = false; } });
+  }
+  function accountInfo(c, a, demo) {
+    const box = $('#test_' + c); if (!box) return;
+    box.hidden = false;
+    box.innerHTML = `<b>${demo ? 'Тестов акаунт на Еконт: ' : 'Връзката работи: '}${esc(a.name)}</b>` + (a.details || []).map(d => `<br><span class="note">${esc(d)}</span>`).join('');
+    if (a.services && a.services.length && $('#cfSService')) {
+      const curV = +$('#cfSService').value || 505;
+      $('#cfSService').innerHTML = a.services.map(s => `<option value="${s.id}"${s.id === curV ? ' selected' : ''}>${s.id} — ${esc(s.name)}</option>`).join('');
+    }
+  }
+  function saveAccount(c, remove) {
+    const user = remove ? '' : $('#' + c + 'User').value.trim(), pass = remove ? '' : $('#' + c + 'Pass').value;
+    if (!remove && (!user || !pass)) return toast('Въведете потребител и парола');
+    if (remove && !confirm('Да премахна ли акаунта за ' + COURIER[c] + ' от панела?')) return;
+    const btn = $(remove ? '[data-accdel="' + c + '"]' : '[data-acc="' + c + '"]'); if (btn) btn.disabled = true;
+    call('save_account', { courier: c, user: user, pass: pass }).then(r => {
+      if ($('#' + c + 'Pass')) $('#' + c + 'Pass').value = '';
+      if (btn) btn.disabled = false;
+      toast(remove ? 'Акаунтът е премахнат' : 'Акаунтът е запазен и работи');
+      return ensureCfg(true).then(() => {
+        /* без прерисуване: да не се загубят другите попълнени полета */
+        const box = $('#acc_' + c); if (box) box.innerHTML = accBox(c);
+        if (c === 'econt' && !remove && $('#cfDemo')) $('#cfDemo').checked = false;   /* истински акаунт → истински товарителници */
+        if (r.account) accountInfo(c, r.account, false); else { const tb = $('#test_' + c); if (tb) tb.hidden = true; }
+        if (S.view === 'ships') renderQuiet();
+      });
+    }).catch(e => {
+      if (btn) btn.disabled = false;
+      if (e && e.auth) return showLogin(e.message);
+      const box = $('#test_' + c); if (box) { box.hidden = false; box.innerHTML = '<b style="color:var(--red)">' + esc(e && e.message || 'Не се запази.') + '</b>'; }
+    });
+  }
+  function testAccount(c) {
+    const box = $('#test_' + c); if (box) { box.hidden = false; box.textContent = 'Проверка…'; }
+    call('test', { courier: c }).then(r => accountInfo(c, r.account, r.demo))
+      .catch(e => { if (e && e.auth) return showLogin(e.message); if (box) box.innerHTML = '<b style="color:var(--red)">' + esc(e && e.message || 'Няма връзка.') + '</b>'; });
+  }
+
+  /* --- събития --- */
+  document.addEventListener('click', e => {
+    const t = e.target.closest('[data-lb],[data-spdf],[data-strack],[data-scancel],[data-scfg],[data-srefresh],[data-sorder],[data-cfgsave],[data-acc],[data-accdel],[data-acctest]');
+    if (!t) return;
+    const ds = t.dataset;
+    if (ds.lb) lbAction(ds.lb);
+    else if (ds.spdf) openPdf(ds.spdf);
+    else if (ds.strack) { t.disabled = true; trackShips([ds.strack], false); }
+    else if (ds.scancel) cancelShip(ds.scancel);
+    else if ('scfg' in ds) cfgDrawer();
+    else if ('srefresh' in ds) { t.disabled = true; trackShips(null, false).then(() => { t.disabled = false; }); }
+    else if (ds.sorder) orderDrawer(ds.sorder);
+    else if ('cfgsave' in ds) saveCfg();
+    else if (ds.acc) saveAccount(ds.acc, false);
+    else if (ds.accdel) saveAccount(ds.accdel, true);
+    else if (ds.acctest) testAccount(ds.acctest);
+  });
+  document.addEventListener('change', e => {
+    const n = e.target.name, id = e.target.id;
+    if ((n === 'lbCourier' || n === 'lbTo') && S.lb) {
+      lbRead();
+      if (n === 'lbCourier') { const o = S.orders.find(x => x.id === S.lb.orderId); S.lb.courier = e.target.value; S.lb.office = o && o.courier === e.target.value && o.delivery === 'office' ? (o.office_code || '') : ''; }
+      else S.lb.to = e.target.value;
+      S.lb.quote = null; S.lb.err = '';
+      lbPaint();
+    }
+    if (e.target.matches && e.target.matches('[data-fromsel]')) syncFrom();
+    if (id === 'lbOffice' || id === 'ceOffice' || id === 'csOffice') { e.target.dataset.code = e.target.value; if (id === 'lbOffice' && S.lb) { S.lb.office = e.target.value; S.lb.quote = null; } }
+  });
+  document.addEventListener('input', e => {
+    const id = e.target.id;
+    if (id === 'lbCity' && $('#lbOffice')) fillOffices('lb', S.lb.courier);
+    else if (id === 'ceCity') fillOffices('ce', 'econt');
+    else if (id === 'csCity') fillOffices('cs', 'speedy');
+  });
+
   /* ====================================================================== действия */
   function patchLocal(list, id, patch) { const r = list.find(x => x.id === id); if (r) Object.assign(r, patch); }
   function csv() {
-    const head = ['Номер', 'Дата', 'Статус', 'Клиент', 'Телефон', 'Имейл', 'Получаване', 'Адрес / офис / обект', 'Тегло (кг)', 'Продукти', 'Стоки (€)', 'Доставка (€)', 'Бележка'];
+    const head = ['Номер', 'Дата', 'Статус', 'Клиент', 'Телефон', 'Имейл', 'Получаване', 'Адрес / офис / обект', 'Тегло (кг)', 'Продукти', 'Стоки (€)', 'Доставка (€)', 'Товарителница', 'Бележка'];
     const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
     const lines = [head.map(q).join(';')].concat(S.orders.map(o => [o.code, fmtDT(o.created_at), (ORDER_ST[o.status] || [o.status])[0], o.customer_name, o.phone, o.email,
       deliveryText(o), o.delivery === 'pickup' ? o.pickup_place : o.delivery === 'office' ? o.office_name : [o.city, o.address].filter(Boolean).join(', '),
       o.weight_kg == null ? '' : String(o.weight_kg).replace('.', ','),
       (o.items || []).map(i => i.name + ' ' + (i.meta || '') + ' x' + i.qty).join(' | '), String(o.total).replace('.', ','),
-      o.delivery_price == null ? '' : String(o.delivery_price).replace('.', ','), o.note].map(q).join(';')));
+      o.delivery_price == null ? '' : String(o.delivery_price).replace('.', ','),
+      S.shipments.filter(x => x.order_id === o.id && !x.cancelled_at).map(x => (COURIER[x.courier] || x.courier) + ' ' + x.number).join(', '), o.note].map(q).join(';')));
     download('porachki-' + dayKey(new Date()) + '.csv', '﻿' + lines.join('\r\n'), 'text/csv;charset=utf-8');
   }
   function ics() {
@@ -911,16 +1358,18 @@
 
   /* ====================================================================== рисуване */
   function render() {
-    const views = { home: viewHome, orders: viewOrders, subs: viewSubs, calendar: viewCalendar, messages: viewMessages, stats: viewStats, carts: viewCarts, products: viewProducts, plans: viewPlans };
+    const views = { home: viewHome, orders: viewOrders, ships: viewShips, subs: viewSubs, calendar: viewCalendar, messages: viewMessages, stats: viewStats, carts: viewCarts, products: viewProducts, plans: viewPlans };
     $('#viewTitle').textContent = TITLES[S.view];
     $('#range').hidden = !(S.view === 'home' || S.view === 'stats' || S.view === 'carts');
     $$('#nav button').forEach(b => b.classList.toggle('active', b.dataset.view === S.view));
     const navEl = document.getElementById('nav'), act = navEl && navEl.querySelector('button.active');      /* на телефон: избраният таб да се вижда в лентата */
     if (act && navEl.scrollWidth > navEl.clientWidth) navEl.scrollTo({ left: Math.max(0, act.offsetLeft - navEl.offsetLeft - 44), behavior: 'smooth' });
     const badges = { orders: S.orders.filter(o => o.status === 'new').length, subs: S.subs.filter(s => s.status === 'new').length,
-                     messages: S.msgs.filter(m => m.status === 'new').length, calendar: reminders().filter(x => x.late || x.today).length };
+                     messages: S.msgs.filter(m => m.status === 'new').length, calendar: reminders().filter(x => x.late || x.today).length,
+                     ships: S.shipments.filter(s => s.final && !s.delivered_at && !s.cancelled_at && s.env !== 'demo').length };
     $$('[data-badge]').forEach(i => { const n = badges[i.dataset.badge] || 0; i.textContent = n; i.classList.toggle('on', n > 0); });
     $('#view').innerHTML = views[S.view]();
+    if (S.view === 'ships') autoTrack(S.shipments);
   }
 
   /* ====================================================================== примерни данни (само в демо режим) */

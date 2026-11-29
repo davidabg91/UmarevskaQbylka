@@ -191,11 +191,11 @@
       });
     },
 
-    /* админ: извикване на функция в Supabase (напр. пробно известие) */
-    callFunction: function (name, query) {
+    /* админ: извикване на функция в Supabase (напр. пробно известие, товарителници) */
+    callFunction: function (name, query, body) {
       if (mode !== 'supabase') return Promise.reject(new Error('Работи само с истинската база.'));
       return authed(function (s) {
-        return fetch(BASE + '/functions/v1/' + name + (query || ''), { method: 'POST', headers: headers(s.access_token), body: '{}' })
+        return fetch(BASE + '/functions/v1/' + name + (query || ''), { method: 'POST', headers: headers(s.access_token), body: JSON.stringify(body || {}) })
           .then(function (r) { return r.ok ? r.json() : fail(r); });
       });
     },

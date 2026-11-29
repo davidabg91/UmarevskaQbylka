@@ -241,6 +241,46 @@ details.tableview table{margin-top:.6rem}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 
 /* ---------- телефон ---------- */
+/* ---------- пратки и товарителници ---------- */
+.ships{display:flex;flex-direction:column;gap:.9rem;border-top:1px solid var(--line);padding-top:1.2rem}
+.ships__title{font-family:var(--font-d);font-size:1.2rem;color:var(--green-deep)}
+.ship{background:#fff;border:1px solid var(--line);border-radius:14px;padding:1rem;display:flex;flex-direction:column;gap:.8rem}
+.ship--demo{border-style:dashed}
+.ship--off{opacity:.72}
+.ship__head{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap}
+.ship__head img{height:20px;width:auto}
+.ship__num{display:flex;flex-direction:column;margin-right:auto;line-height:1.3}
+.ship__num b{font-size:1.05rem;letter-spacing:.03em}
+.tl{list-style:none;display:flex;flex-direction:column;gap:.6rem;border-left:2px solid var(--line);margin:0 0 0 .35rem;padding:0 0 0 1rem}
+.tl li{position:relative;display:flex;flex-direction:column;font-size:.9rem;line-height:1.35}
+.tl li::before{content:"";position:absolute;left:calc(-1rem - 6px);top:.3rem;width:10px;height:10px;border-radius:50%;background:var(--line)}
+.tl li:first-child::before{background:var(--green)}
+.tlmore .tl li:first-child::before{background:var(--line)}
+.tl time{font-size:.75rem;font-weight:800;color:var(--muted)}
+.tl small{color:var(--muted)}
+.tlmore summary,.lbmore summary,.lbmanual summary{cursor:pointer;font-weight:700;font-size:.9rem;color:var(--green-dk);padding:.3rem 0}
+.tlmore[open] summary{margin-bottom:.6rem}
+.lbmore[open]>summary,.lbmanual[open]>summary{margin-bottom:.8rem}
+.lbmore[open]{display:flex;flex-direction:column;gap:.9rem}
+.lbmanual{border-top:1px dashed var(--line);padding-top:.7rem}
+.lbmanual[open]{display:flex;flex-direction:column;gap:.8rem}
+.lb{display:flex;flex-direction:column;gap:.85rem}
+.seg{display:flex;gap:.5rem;flex-wrap:wrap}
+.seg label{flex:1 1 0;min-width:8rem;cursor:pointer;position:relative}
+.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg span{display:flex;align-items:center;justify-content:center;gap:.5rem;min-height:46px;padding:.5rem .8rem;border:1.5px solid var(--line);border-radius:12px;background:#fff;font-weight:700;font-size:.9rem;text-align:center}
+.seg span img{height:20px;width:auto}
+.seg input:checked+span{border-color:var(--green);box-shadow:0 0 0 3px color-mix(in srgb,var(--green) 20%,transparent)}
+.seg input:focus-visible+span{outline:2px solid var(--green);outline-offset:2px}
+.fields3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.8rem}
+.fields2>*,.fields3>*{min-width:0}
+.field select{width:100%;max-width:100%;text-overflow:ellipsis}
+.seg span img.lg-speedy,.ship__head img.lg-speedy{height:30px}
+.accbox{font-size:.88rem;line-height:1.45;background:var(--cream-2);border-radius:12px;padding:.7rem .9rem;overflow-wrap:anywhere}
+.shipmini{display:block;margin-top:.3rem;font-size:.76rem;color:var(--muted);font-weight:600}
+td.num .shipmini{text-align:right}
+.ships .demo-note,.lb .demo-note{margin:0}
+@media(max-width:600px){.fields3{grid-template-columns:1fr 1fr}}
 @media(max-width:900px){
   .app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}   /* лентата не се разтяга, когато страницата е къса */
   .side{align-self:start;align-content:flex-start}

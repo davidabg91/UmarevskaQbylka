@@ -480,3 +480,53 @@ revoke all on function public.um_withdrawal_email() from public, anon, authentic
 
 drop trigger if exists um_email_withdrawals on public.messages;
 create trigger um_email_withdrawals after insert on public.messages for each row execute function public.um_withdrawal_email();
+
+-- ============================================================================
+--  Товарителници (Еконт и Спиди) от админ панела
+--  Създават се, печатат се, анулират се и се проследяват през функцията supabase/functions/courier,
+--  която държи акаунтите за куриерите (в app_private или в тайните на функцията) и пише в таблицата.
+--  Собственикът само чете таблицата; всички промени минават през функцията.
+-- ============================================================================
+create table if not exists public.shipments (
+  id           uuid primary key default gen_random_uuid(),
+  created_at   timestamptz not null default now(),
+  order_id     uuid references public.orders (id) on delete set null,
+  courier      text not null check (courier in ('econt', 'speedy', 'pigeon')),
+  env          text not null default 'live' check (env in ('live', 'demo')),   -- demo = тестовата система на Еконт
+  manual       boolean not null default false,                                  -- номерът е въведен ръчно
+  number       text not null check (char_length(number) <= 40),
+  parcels      jsonb not null default '[]'::jsonb,                              -- номерата на колетите (за печат при Спиди)
+  receiver     text check (char_length(receiver) <= 400),                       -- накратко: до кой офис / адрес
+  cod_amount   numeric(10,2),
+  price        numeric(10,2),
+  currency     text check (char_length(currency) <= 8),
+  weight_kg    numeric(7,2),
+  packs        smallint,
+  pdf_url      text check (char_length(pdf_url) <= 600),
+  status       text check (char_length(status) <= 200),
+  status_en    text check (char_length(status_en) <= 200),
+  final        boolean not null default false,                                  -- няма да има нови събития
+  delivered_at timestamptz,
+  expected_at  timestamptz,
+  events       jsonb not null default '[]'::jsonb check (pg_column_size(events) < 30000),
+  tracked_at   timestamptz,
+  cancelled_at timestamptz
+);
+create index if not exists shipments_order_idx on public.shipments (order_id);
+create index if not exists shipments_created_at_idx on public.shipments (created_at desc);
+alter table public.shipments enable row level security;
+revoke all on public.shipments from anon;
+grant select on public.shipments to authenticated;
+drop policy if exists "admin select shipments" on public.shipments;
+create policy "admin select shipments" on public.shipments for select to authenticated using (public.is_admin());
+
+-- обновяване на статусите на пратките 4 пъти на ден (функцията сама пропуска, ако е обновявала скоро)
+select cron.unschedule(jobid) from cron.job where jobname = 'shipments-track';
+select cron.schedule('shipments-track', '20 6,10,14,18 * * *', $job$
+  select net.http_post(
+    url := 'https://cjxmwgnxxxteoodtqjsp.supabase.co/functions/v1/courier',
+    headers := '{"Content-Type":"application/json"}'::jsonb,
+    body := '{"action":"track"}'::jsonb,
+    timeout_milliseconds := 60000
+  );
+$job$);
