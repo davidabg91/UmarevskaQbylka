@@ -1,16 +1,22 @@
-// Връзка с куриерите — Еконт и Спиди. Само заявките към тях; базата и правата са в index.ts.
+// Връзка с куриерите — Еконт, Спиди и Pigeon Express. Само заявките към тях; базата и правата са в index.ts.
 //
 // Еконт:  https://ee.econt.com/services/  — JSON: POST {адрес}/{Услуга.метод}.json, Basic auth с акаунта от e-Econt.
 //         Тестова система: https://demo.econt.com/ee/services/ (товарителниците там не са истински).
 // Спиди:  https://api.speedy.bg/v1/       — JSON: POST {адрес}/{метод}, потребител и парола в тялото на всяка заявка.
+// Pigeon: https://api.pigeonexpress.com/v1/ — REST; API ключ и секрет в заглавията X-API-Key / X-API-Secret
+//         (в Creds: user = ключ, pass = секрет). Описание: https://api-docs.pigeonexpress.com/
 //
 // Пише се само с типове, които Node може да прескочи (--experimental-strip-types), за да се тества и локално.
 
-export type Courier = "econt" | "speedy";
+export type Courier = "econt" | "speedy" | "pigeon";
 export type Creds = { user: string; pass: string };
 export type Conn = { courier: Courier; creds: Creds; demo?: boolean };
 export type Party = { name: string; phone: string; email?: string; contact?: string };
-export type Place = { kind: "office" | "address"; office?: string; city?: string; postCode?: string; address?: string };
+export type PigeonOffice = { id: number; code: string; name: string; city: string; type: string };
+export type Place = {
+  kind: "office" | "address"; office?: string; city?: string; postCode?: string; address?: string;
+  pigeon?: PigeonOffice;    // офисът в номенклатурата на Pigeon (намира го index.ts)
+};
 export type Job = Conn & {
   sender: Party & Place;
   receiver: Party & Place;
@@ -22,10 +28,11 @@ export type Job = Conn & {
   note?: string;
   payAfterAccept?: boolean; // преглед преди плащане
   service?: number;         // услуга на Спиди (505 = стандарт)
+  box?: { length: number; width: number; height: number };   // размер на един пакет в см (Pigeon го изисква)
 };
 export type Line = { text: string; price: number };
 export type Quote = { price: number; currency: string; lines: Line[]; expected: string | null };
-export type Label = Quote & { number: string; parcels: string[]; pdfUrl: string | null };
+export type Label = Omit<Quote, "price"> & { price: number | null; number: string; parcels: string[]; pdfUrl: string | null };
 export type Event = { time: string; text: string; place: string };
 export type Track = {
   number: string; status: string; statusEn: string; final: boolean; delivered: boolean;
@@ -269,8 +276,190 @@ function speedyQuote(price: any, deadline: unknown): Quote {
 }
 const SPEEDY_FINAL = new Set([-14, 124, 125, 127, 128, 129]);
 
+// ============================================================================ Pigeon Express
+const PIGEON = "https://api.pigeonexpress.com/v1/";
+
+/* { success:false, message, errors: { поле: [съобщения] } } */
+function pigeonMessage(d: any, status: number): string {
+  if (status === 401) return "Pigeon Express не прие API ключа или секрета.";
+  if (status === 409) return "Pigeon Express още обработва същата заявка. Изчакайте няколко секунди и опитайте пак.";
+  if (status === 429) return "Твърде много заявки към Pigeon Express. Изчакайте минута.";
+  const m = cut(d?.message, 300);
+  const fields = d?.errors && !Array.isArray(d.errors)
+    ? Object.values(d.errors).flat().map((x) => cut(x, 200)).filter(Boolean).slice(0, 4) : [];
+  return (fields.length ? fields.join(" · ") : m) || "Pigeon Express върна грешка " + status + ".";
+}
+async function pigeonRaw(c: Conn, method: "GET" | "POST", path: string, body?: unknown): Promise<Response> {
+  const headers: Record<string, string> = { "Accept": "application/json", "X-API-Key": c.creds.user, "X-API-Secret": c.creds.pass };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  try {
+    return await fetch(PIGEON + path, {
+      method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(30000),
+    });
+  } catch (_e) {
+    return fail("Няма връзка със сървъра на Pigeon Express. Опитайте пак след малко.");
+  }
+}
+async function pigeon(c: Conn, method: "GET" | "POST", path: string, body?: unknown): Promise<any> {
+  const res = await pigeonRaw(c, method, path, body);
+  const text = await res.text();
+  let data: any = null;
+  try { data = JSON.parse(text); } catch (_e) { /* не е JSON */ }
+  if (!res.ok || !data || data.success === false) fail(pigeonMessage(data, res.status));
+  return data;
+}
+
+/* всички офиси и автомати — за да се намери вътрешният номер (id) по номера от сайта им (code) */
+export async function pigeonOfficeList(c: Conn): Promise<PigeonOffice[]> {
+  const pick = (d: any): PigeonOffice[] => (d.data || []).filter((o: any) => o && o.id != null).map((o: any) => ({
+    id: Number(o.id), code: String(o.code ?? ""), name: cut(o.name, 120), city: cut(o.city?.name, 80), type: o.type === "locker" ? "locker" : "office",
+  }));
+  const first = await pigeon(c, "GET", "offices?per_page=100&page=1");
+  let out = pick(first);
+  const pages = Math.min(60, Number(first.meta?.last_page) || 1);
+  for (let p = 2; p <= pages; p += 5) {
+    const batch = await Promise.all(Array.from({ length: Math.min(5, pages - p + 1) }, (_x, k) => pigeon(c, "GET", "offices?per_page=100&page=" + (p + k))));
+    for (const b of batch) out = out.concat(pick(b));
+  }
+  return out;
+}
+const lastDigits = (s: unknown) => ((String(s ?? "").match(/\d+/g) || []).pop() || "").replace(/^0+(?=\d)/, "");
+/* нашият списък е от сайта на Pigeon: номерът там е „code“ (напр. 098); при съмнение решават градът и името */
+export function pigeonMatch(list: PigeonOffice[], code: string, hint: { name?: string; city?: string }): PigeonOffice | null {
+  const want = String(code ?? "").trim();
+  if (!want) return null;
+  const city = norm(hint.city), name = norm(hint.name);
+  const named = (o: PigeonOffice) => { const n = norm(o.name); return !!name && !!n && (name.includes(n) || n.includes(name)); };
+  const narrow = (hits: PigeonOffice[]) => {
+    if (hits.length < 2) return hits;
+    const byCity = city ? hits.filter((o) => norm(o.city) === city) : [];
+    if (byCity.length === 1) return byCity;
+    const pool = byCity.length ? byCity : hits;
+    const byName = pool.filter(named);
+    return byName.length ? byName : pool;
+  };
+  let hits = narrow(list.filter((o) => o.code === want));
+  if (hits.length !== 1) { const d = lastDigits(want); hits = narrow(list.filter((o) => !!d && lastDigits(o.code) === d)); }
+  if (hits.length !== 1 && name) hits = list.filter((o) => (!city || norm(o.city) === city) && named(o));
+  return hits.length === 1 ? hits[0] : null;
+}
+
+/* населеното място в номенклатурата на Pigeon → city_id */
+async function pigeonCity(c: Conn, p: Place): Promise<{ city_id: number; postal_code?: string }> {
+  const name = norm(p.city);
+  if (!name) fail("Липсва населено място.");
+  const code = p.postCode ? String(p.postCode).trim() : "";
+  const d = await pigeon(c, "GET", "cities?per_page=100&name=" + encodeURIComponent(cut(String(p.city).replace(/^(гр\.|с\.|град|село)\s*/i, ""), 60)));
+  let hits: any[] = (d.data || []).filter((x: any) => norm(x.name) === name);
+  if (code) {
+    const byCode = hits.filter((x) => String(x.postal_code || "") === code);
+    if (byCode.length) hits = byCode;
+    else if (!hits.length) hits = (await pigeon(c, "GET", "cities?per_page=100&postal_code=" + encodeURIComponent(code))).data || [];
+  }
+  if (!hits.length) fail("Pigeon Express не познава населено място „" + cut(p.city, 60) + "“. Проверете името или въведете пощенски код.");
+  if (hits.length > 1 && !code) {
+    fail("Има няколко населени места „" + hits[0].name + "“ (" + hits.slice(0, 4).map((x) => "обл. " + x.district + (x.postal_code ? ", п.к. " + x.postal_code : "")).join("; ") +
+      "). Въведете пощенския код.");
+  }
+  return { city_id: Number(hits[0].id), postal_code: code || (hits[0].postal_code ? String(hits[0].postal_code) : undefined) };
+}
+/* адресът от профила в Pigeon, от който куриерът взима пратките */
+const pigeonHome = new Map<string, Promise<any>>();
+function pigeonDefaultAddress(c: Conn): Promise<any> {
+  const k = c.creds.user;
+  if (!pigeonHome.has(k)) {
+    pigeonHome.set(k, pigeon(c, "GET", "addresses").then((d) => {
+      const list: any[] = d.data || [];
+      const a = list.find((x) => x.is_default) || list[0];
+      if (!a) fail("В профила ви в Pigeon Express няма запазен адрес. Добавете адрес там или изберете „Офис на куриера“ в Настройки на куриерите.");
+      return a;
+    }).catch((e) => { pigeonHome.delete(k); throw e; }));
+  }
+  return pigeonHome.get(k)!;
+}
+/* общото между „изчисли“ и „създай“: откъде, докъде, пакети, услуги */
+async function pigeonBody(job: Job, full: boolean): Promise<Record<string, unknown>> {
+  const s = job.sender, r = job.receiver;
+  const body: Record<string, unknown> = { service_type: "standard", who_pays: "receiver" };
+  if (s.kind === "office") {
+    if (!s.pigeon) fail("Не е избран офис на Pigeon Express, от който се изпраща (Настройки на куриерите).");
+    body.pickup_type = s.pigeon!.type === "locker" ? "locker" : "office";
+    body.pickup_office_id = s.pigeon!.id;
+  } else {
+    const a = await pigeonDefaultAddress(job);
+    body.pickup_type = "address";
+    if (full) body.sender_address_id = Number(a.id);
+    else {
+      body.pickup_address = {
+        city_id: a.address?.city_id, street_id: a.address?.street_id ?? undefined,
+        street_number: a.address?.street_number ?? undefined, postal_code: a.address?.postal_code ?? undefined,
+      };
+    }
+  }
+  if (r.kind === "office") {
+    if (!r.pigeon) fail("Не е избран офис на Pigeon Express за получателя.");
+    body.delivery_type = r.pigeon!.type === "locker" ? "locker" : "office";
+    body.delivery_office_id = r.pigeon!.id;
+  } else {
+    if (full && cut(r.address, 500).length < 3) fail("Липсва адресът на получателя.");
+    const city = await pigeonCity(job, r);
+    body.delivery_type = "address";
+    body.delivery_address = full
+      ? { ...city, additional_info: cut(r.address, 500), contact_name: cut(r.name, 255), contact_phone: phone(r.phone) }
+      : city;
+  }
+  const b = job.box || { length: 40, width: 30, height: 25 };
+  const each = Math.max(0.001, Math.round((job.weight / job.packs) * 1000) / 1000);
+  body.packages = Array.from({ length: job.packs }, () => ({
+    weight: each, length: b.length, width: b.width, height: b.height,
+    ...(full ? { description: cut(job.contents, 200) || "Ябълки" } : {}),
+  }));
+  const services: Record<string, unknown> = {};
+  if (job.cod > 0) services.cod_amount = round2(job.cod);
+  if (job.payAfterAccept) services.shipment_review = true;
+  if (Object.keys(services).length) body.service_codes = services;
+  return body;
+}
+function pigeonQuote(d: any): Quote {
+  if (!d || typeof d.total_price !== "number") fail("Pigeon Express не върна цена.");
+  const lines: Line[] = [];
+  if (Number(d.shipping_price) > 0) lines.push({ text: "Куриерска услуга", price: round2(d.shipping_price) });
+  if (Number(d.total_service_fees) > 0) lines.push({ text: "Допълнителни услуги и такси", price: round2(d.total_service_fees) });
+  return { price: round2(d.total_price), currency: String(d.currency || "EUR"), lines, expected: null };
+}
+const PIGEON_FINAL = /deliver|cancel|redirect|untracked|return|refus|lost|destroy/i;
+function pigeonTrack(number: string, t: any): Track {
+  const code = String(t.status_code || "");
+  const events: Event[] = (t.tracking || []).map((e: any) => ({
+    time: iso(e.created_at) || "", text: cut(e.status, 200), place: "",
+  })).filter((e: Event) => e.time || e.text);
+  const delivered = !!t.delivery_date || /delivered/i.test(code);
+  const done = delivered ? (t.tracking || []).slice().reverse().find((e: any) => /delivered/i.test(String(e.status_code || ""))) : null;
+  return {
+    number,
+    status: cut(t.status || (events.length ? events[events.length - 1].text : "Регистрирана пратка"), 190),
+    statusEn: cut(code, 190),
+    final: delivered || PIGEON_FINAL.test(code),
+    delivered,
+    deliveredAt: delivered ? (iso(done?.created_at) || iso(t.delivery_date)) : null,
+    expected: iso(t.expected_delivery_date),
+    events,
+  };
+}
+
 // ============================================================================ общо
 export async function account(c: Conn): Promise<Account> {
+  if (c.courier === "pigeon") {
+    const d = await pigeon(c, "GET", "addresses");
+    const list: any[] = d.data || [];
+    const main = list.find((x) => x.is_default) || list[0];
+    return {
+      name: cut(main?.contact_name, 160) || "Клиент на Pigeon Express",
+      details: list.length
+        ? list.slice(0, 3).map((a) => (a.is_default ? "Адрес по подразбиране: " : "Адрес: ") + cut(a.label, 200))
+        : ["В профила няма запазен адрес — изпращането е от офис на Pigeon."],
+    };
+  }
   if (c.courier === "econt") {
     const d = await econt(c, "Profile/ProfileService.getClientProfiles.json", {});
     const p = (d.profiles || [])[0];
@@ -295,6 +484,10 @@ export async function account(c: Conn): Promise<Account> {
 }
 
 export async function quote(job: Job): Promise<Quote> {
+  if (job.courier === "pigeon") {
+    const d = await pigeon(job, "POST", "shipments/calculate", await pigeonBody(job, false));
+    return pigeonQuote(d.data);
+  }
   if (job.courier === "econt") {
     const d = await econt(job, "Shipments/LabelService.createLabel.json", { label: await econtLabel(job), mode: "calculate" });
     return econtQuote(d.label);
@@ -320,6 +513,26 @@ export async function quote(job: Job): Promise<Quote> {
 }
 
 export async function create(job: Job): Promise<Label> {
+  if (job.courier === "pigeon") {
+    /* отговорът при създаване е без цена — тя се взима предварително от „изчисли“ */
+    const q = await quote(job).catch(() => null);
+    const body = await pigeonBody(job, true);
+    Object.assign(body, {
+      receiver_name: cut(job.receiver.name, 255), receiver_phone: phone(job.receiver.phone),
+      inventory_items: [{ description: cut(job.contents, 200) || "Ябълки", quantity: 1 }],
+      external_reference: cut(job.ref, 100) || undefined,
+      note: job.note ? cut(job.note, 500) : undefined,
+    });
+    if (job.receiver.email) body.receiver_email = cut(job.receiver.email, 255);
+    const d = (await pigeon(job, "POST", "shipments", body)).data;
+    if (!d?.reference_number) fail("Pigeon Express не върна номер на товарителница.");
+    const number = String(d.reference_number);
+    const parcels = (d.packages || []).map((p: any) => String(p.tracking_number || "")).filter(Boolean);
+    return {
+      price: q ? q.price : null, currency: q ? q.currency : "EUR", lines: q ? q.lines : [], expected: null,
+      number, parcels: parcels.length ? parcels : [number], pdfUrl: null,
+    };
+  }
   if (job.courier === "econt") {
     const d = await econt(job, "Shipments/LabelService.createLabel.json", { label: await econtLabel(job), mode: "create" });
     const l = d.label;
@@ -358,6 +571,10 @@ export async function create(job: Job): Promise<Label> {
 }
 
 export async function cancel(c: Conn, number: string): Promise<void> {
+  if (c.courier === "pigeon") {
+    await pigeon(c, "POST", "shipments/" + encodeURIComponent(number) + "/cancel");
+    return;
+  }
   if (c.courier === "econt") {
     const d = await econt(c, "Shipments/LabelService.deleteLabels.json", { shipmentNumbers: [number] });
     const r = (d.results || [])[0];
@@ -367,8 +584,15 @@ export async function cancel(c: Conn, number: string): Promise<void> {
   await speedy(c, "shipment/cancel", { shipmentId: number, comment: "Анулирана от собственика" });
 }
 
-/* Еконт: PDF е по адрес; Спиди: PDF идва като файл */
+/* Еконт: PDF е по адрес; Спиди и Pigeon: PDF идва като файл */
 export async function pdf(c: Conn, number: string, parcels: string[], paper: "A6" | "A4"): Promise<Uint8Array> {
+  if (c.courier === "pigeon") {
+    const r = await pigeonRaw(c, "GET", "shipments/" + encodeURIComponent(number) + "/label?format=" + (paper === "A4" ? "a4" : "pdf150"));
+    if (r.ok && (r.headers.get("content-type") || "").includes("pdf")) return new Uint8Array(await r.arrayBuffer());
+    let err: any = null;
+    try { err = JSON.parse(await r.text()); } catch (_e) { /* */ }
+    return fail(err ? pigeonMessage(err, r.status) : "Pigeon Express не върна етикет.");
+  }
   const res = await speedyRaw(c, "print", {
     paperSize: paper,
     parcels: (parcels.length ? parcels : [number]).map((id) => ({ parcel: { id } })),
@@ -389,6 +613,20 @@ export async function track(c: Conn, numbers: string[]): Promise<Track[]> {
       for (const r of d.shipmentStatuses || []) {
         if (r.status) out.push(econtTrack(r.status));
         else if (r.error) out.push({ number: "", status: "", statusEn: "", final: false, delivered: false, deliveredAt: null, expected: null, events: [], error: econtMessage(r.error) });
+      }
+    }
+    return out;
+  }
+  if (c.courier === "pigeon") {
+    for (let i = 0; i < numbers.length; i += 100) {
+      const part = numbers.slice(i, i + 100);
+      const d = await pigeon(c, "POST", "shipments/track/bulk", { references: part });
+      for (const n of part) {
+        const t = d.data?.[n];
+        if (!t) continue;
+        if (t.found === false) {
+          out.push({ number: n, status: "", statusEn: "", final: false, delivered: false, deliveredAt: null, expected: null, events: [], error: cut(t.error, 200) || "Пратката не е намерена." });
+        } else out.push(pigeonTrack(n, t));
       }
     }
     return out;
@@ -426,4 +664,4 @@ export async function track(c: Conn, numbers: string[]): Promise<Track[]> {
 export const trackingUrl = (courier: string, number: string) =>
   courier === "econt" ? "https://www.econt.com/services/track-shipment/" + encodeURIComponent(number)
   : courier === "speedy" ? "https://www.speedy.bg/bg/track-shipment?shipmentNumber=" + encodeURIComponent(number)
-  : "https://track.pigeonexpress.com/";
+  : "https://track.pigeonexpress.com/?tracking_number=" + encodeURIComponent(number);
