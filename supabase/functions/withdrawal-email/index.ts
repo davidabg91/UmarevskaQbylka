@@ -7,6 +7,7 @@
 // Тайни на функцията: RESEND_API_KEY (задължителен), MAIL_FROM и MAIL_REPLY_TO (по желание) —
 // същите като при supabase/functions/order-email.
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { esc, h1, h2, kicker, layout, link, p, panel, PHONE, PHONE_TEL, SITE, small, steps, textFooter, button, fonts as F, colors as K } from "../_shared/mail.ts";
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -14,48 +15,47 @@ const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SE
 const API_KEY = Deno.env.get("RESEND_API_KEY") ?? "";
 const FROM = Deno.env.get("MAIL_FROM") || "Умаревска Ябълка <porachki@umarevska-yabalka.com>";
 const REPLY_TO = Deno.env.get("MAIL_REPLY_TO") || "";
-const SITE = "https://umarevska-yabalka.com";
-const PHONE = "089 679 9117";
 const WINDOW_MIN = 120;
 const HOURLY_CAP = 20;       // предпазител срещу злоупотреба с формата
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-const esc = (s: unknown) =>
-  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 const okEmail = (e: unknown) => /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]{2,}$/.test(String(e ?? ""));
 const when = (iso: string) =>
   new Intl.DateTimeFormat("bg-BG", { timeZone: "Europe/Sofia", dateStyle: "long", timeStyle: "short" }).format(new Date(iso));
 
 type Row = Record<string, any>;
+const WHY = "Получавате това писмо, защото подадохте отказ от договор на umarevska-yabalka.com. Запазете го — то е потвърждение, че отказът е получен.";
 
 function render(m: Row) {
   const at = when(m.created_at);
-  const html = `<!doctype html><html lang="bg"><body style="margin:0;padding:0;background:#f6f1e7">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f6f1e7;padding:24px 12px;font-family:Arial,Helvetica,sans-serif">
-    <tr><td align="center">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:14px;overflow:hidden">
-        <tr><td style="background:#0f2a1d;padding:22px 28px;color:#ffffff;font-size:20px;font-weight:bold">Умаревска Ябълка</td></tr>
-        <tr><td style="padding:28px">
-          <h1 style="margin:0 0 10px;font-size:22px;color:#0f2a1d">Получихме вашия отказ от договора</h1>
-          <p style="margin:0 0 18px;font-size:15px;line-height:1.55;color:#22302a">Това писмо потвърждава, че заявлението ви за отказ от договора е получено на <strong>${esc(at)}</strong>.</p>
-          <p style="margin:0 0 6px;font-size:13px;color:#6b7a70">Съдържание на заявлението:</p>
-          <p style="margin:0 0 18px;padding:12px 16px;background:#f6f1e7;border-radius:10px;font-size:15px;line-height:1.55;color:#22302a;white-space:pre-line">${esc(m.message)}</p>
-          <p style="margin:0 0 18px;font-size:15px;line-height:1.55;color:#22302a">Ще се свържем с вас за връщането на стоката и възстановяването на сумата. Правото на отказ не се прилага за пресните ябълки и за разпечатани сок и оцет — подробностите са в <a href="${SITE}/obshti-usloviya.html#otkaz" style="color:#2d6a4f">Общите условия</a>.</p>
-          <p style="margin:0;font-size:15px;line-height:1.55;color:#22302a">Въпроси? Обадете се на <a href="tel:+359896799117" style="color:#2d6a4f;font-weight:bold;text-decoration:none">${PHONE}</a>.</p>
-        </td></tr>
-        <tr><td style="padding:16px 28px;background:#faf7f0;font-size:12px;color:#6b7a70">Получавате това писмо, защото подадохте отказ от договор на <a href="${SITE}" style="color:#6b7a70">umarevska-yabalka.com</a>. Запазете го.</td></tr>
-      </table>
-    </td></tr>
-  </table></body></html>`;
+  const body = kicker("Отказ от договор")
+    + h1("Получихме вашия отказ от договора")
+    + p(`Това писмо потвърждава, че заявлението ви за отказ от договора е получено на <strong style="color:${K.ink}">${esc(at)}</strong>.`)
+    + `<p style="margin:0 0 8px;font-family:${F.SANS};font-size:12px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:${K.muted}">Съдържание на заявлението</p>`
+    + panel(`<div style="white-space:pre-line">${esc(m.message)}</div>`)
+    + h2("Какво следва")
+    + steps([
+      "Свързваме се с вас, за да уговорим връщането на стоката.",
+      "Връщате стоката до 14 дни от отказа. Разходите за връщането са за ваша сметка.",
+      "Възстановяваме платената сума, включително стандартната доставка до вас, до 14 дни от получаването на отказа. Можем да задържим плащането, докато получим стоката обратно.",
+    ])
+    + small("Правото на отказ не се прилага за пресните ябълки и за разпечатани сок и оцет. Подробностите са в " + link(SITE + "/obshti-usloviya.html#otkaz", "Общите условия") + ".")
+    + p("Въпроси? Обадете се — ще помогнем.", "margin-top:10px")
+    + button("tel:" + PHONE_TEL, "Обадете се: " + PHONE, "light");
+  const html = layout({ title: "Получихме вашия отказ от договора", preheader: "Потвърждение: отказът ви е получен на " + at + ".", body, why: WHY });
   const text = [
     "Получихме вашия отказ от договора.",
     "Заявлението е получено на " + at + ".", "",
     "Съдържание на заявлението:", String(m.message ?? ""), "",
-    "Ще се свържем с вас за връщането на стоката и възстановяването на сумата.",
+    "Какво следва:",
+    "1. Свързваме се с вас, за да уговорим връщането на стоката.",
+    "2. Връщате стоката до 14 дни от отказа. Разходите за връщането са за ваша сметка.",
+    "3. Възстановяваме платената сума, включително стандартната доставка до вас, до 14 дни от получаването на отказа. Можем да задържим плащането, докато получим стоката обратно.", "",
+    "Правото на отказ не се прилага за пресните ябълки и за разпечатани сок и оцет.",
     "Общи условия: " + SITE + "/obshti-usloviya.html#otkaz",
     "Телефон: " + PHONE,
-  ].join("\n");
+  ].join("\n") + textFooter(WHY);
   return { html, text };
 }
 

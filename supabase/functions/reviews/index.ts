@@ -14,6 +14,7 @@
 //   link   { order_id }        (само собственикът)     → личният линк за отзив към поръчката
 //   invite {}                  (по график, веднъж на ден) → имейл с покана 2 дни след доставката
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { esc as escH, h1, kicker, layout, p as para, small, stars, textFooter, colors as K, fonts as F } from "../_shared/mail.ts";
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -165,15 +166,22 @@ async function pageUrl(pid: string) {
   const f = (await pages()).find((x) => String(x.id) === pid)?.file;
   return SITE + (f || "produkt.html?id=" + encodeURIComponent(pid));
 }
+/* снимката на продукта за имейла — JPEG копието в сайта (img/p/), както и за споделяне */
+const MIRROR = /\/storage\/v1\/object\/public\/[\w-]+\/([\w.-]+)\.(?:jpe?g|png|webp)$/i;
+function imgOf(p: any) {
+  const m = MIRROR.exec(p.image_url || "");
+  if (m) return SITE + "img/p/" + m[1] + ".jpg";
+  return /^https?:/i.test(p.image_url || "") ? p.image_url : SITE + "img/apples.jpg";
+}
 /* продуктите в поръчката, които още се продават, с линк за отзив към всеки */
 async function orderLinks(o: any) {
-  const { data: prods } = await sb.from("products").select("id, name, category").eq("active", true);
+  const { data: prods } = await sb.from("products").select("id, name, category, image_url").eq("active", true);
   const items: any[] = Array.isArray(o.items) ? o.items : [];
   const mine = (prods ?? []).filter((p: any) => items.some((i) => itemIs(i, p)));
   const out = [];
   for (const p of mine) {
     const u = await pageUrl(String(p.id));
-    out.push({ product_id: p.id, name: nameOf(p), url: u + (u.includes("?") ? "&" : "?") + "otziv=" + o.review_token + "#otzivi" });
+    out.push({ product_id: p.id, name: nameOf(p), img: imgOf(p), url: u + (u.includes("?") ? "&" : "?") + "otziv=" + o.review_token + "#otzivi" });
   }
   return out;
 }
@@ -288,35 +296,37 @@ const ACTIONS: Record<string, (x: Ctx) => Promise<unknown>> = {
   },
 };
 
-async function sendInvite(o: any, links: { name: string; url: string }[]) {
+async function sendInvite(o: any, links: { name: string; url: string; img?: string }[]) {
   const first = String(o.customer_name ?? "").trim().split(/\s+/)[0] || "";
-  const btn = (l: { name: string; url: string }) => `
-    <tr><td style="padding:6px 0">
-      <a href="${esc(l.url)}" style="display:block;padding:14px 18px;background:#f6f1e7;border-radius:10px;color:#0f2a1d;text-decoration:none;font-size:15px">
-        <strong>${esc(l.name)}</strong><br><span style="color:#2d6a4f;font-size:14px">★★★★★ &nbsp;Оценете →</span></a></td></tr>`;
-  const html = `<!doctype html><html lang="bg"><body style="margin:0;padding:0;background:#f6f1e7">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f6f1e7;padding:24px 12px;font-family:Arial,Helvetica,sans-serif">
-    <tr><td align="center">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:14px;overflow:hidden">
-        <tr><td style="background:#0f2a1d;padding:22px 28px;color:#ffffff;font-size:20px;font-weight:bold">Умаревска Ябълка</td></tr>
-        <tr><td style="padding:28px">
-          <h1 style="margin:0 0 10px;font-size:22px;color:#0f2a1d">Как ви се стори поръчката${first ? ", " + esc(first) : ""}?</h1>
-          <p style="margin:0 0 18px;font-size:15px;line-height:1.55;color:#22302a">Надяваме се поръчка <strong>${esc(o.code)}</strong> да ви е харесала. Ще се радваме да оставите кратък отзив — помага на другите купувачи и на нас да ставаме по-добри. Отнема минута.</p>
-          <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${links.map(btn).join("")}</table>
-          <p style="margin:18px 0 0;font-size:13px;line-height:1.55;color:#6b7a70">Линкът е личен — с него отзивът се отбелязва като „Потвърдена покупка“. Публикуваме всички отзиви, добри и лоши, след кратка проверка.</p>
-        </td></tr>
-        <tr><td style="padding:16px 28px;background:#faf7f0;font-size:12px;color:#6b7a70">Получавате това писмо еднократно, защото поръчахте от <a href="${SITE}" style="color:#6b7a70">umarevska-yabalka.com</a>. Не искате покани за отзив? Пишете ни на <a href="mailto:${OPT_OUT}" style="color:#6b7a70">${OPT_OUT}</a>. Продавач: УМАРЕВСКА ЯБЪЛКА ООД, ЕИК 208882203.</td></tr>
-      </table>
-    </td></tr>
-  </table></body></html>`;
+  const WHY = "Получавате това писмо еднократно, защото поръчахте от umarevska-yabalka.com. Не искате покани за отзив? Пишете ни на "
+    + `<a href="mailto:${OPT_OUT}" style="color:#8a8077">${OPT_OUT}</a>.`;
+  const card = (l: { name: string; url: string; img?: string }) => `
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 12px"><tr>
+      <td bgcolor="${K.soft}" style="background:${K.soft};border:1px solid ${K.line};border-radius:14px;padding:12px">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+          <td width="76" valign="middle"><a href="${escH(l.url)}"><img src="${escH(l.img || SITE + "img/apples.jpg")}" width="64" height="64" alt=""
+            style="display:block;width:64px;height:64px;border-radius:10px;object-fit:cover;border:0"></a></td>
+          <td valign="middle" style="font-family:${F.SANS}">
+            <a href="${escH(l.url)}" style="font-family:${F.SERIF};font-size:17px;font-weight:bold;color:${K.deep};text-decoration:none">${escH(l.name)}</a><br>
+            <a href="${escH(l.url)}" style="text-decoration:none">${stars()}</a></td>
+          <td align="right" valign="middle" style="padding-left:8px">
+            <table role="presentation" cellpadding="0" cellspacing="0"><tr><td bgcolor="${K.red}" style="background:${K.red};border-radius:999px">
+              <a href="${escH(l.url)}" style="display:inline-block;padding:10px 16px;font-family:${F.SANS};font-size:14px;font-weight:bold;color:#ffffff;text-decoration:none;white-space:nowrap">Оценете</a></td></tr></table></td>
+        </tr></table></td></tr></table>`;
+  const body = kicker("Вашето мнение")
+    + h1("Как ви се стори поръчката" + (first ? ", " + escH(first) : "") + "?")
+    + para(`Надяваме се поръчка <strong style="color:${K.ink}">${escH(o.code)}</strong> да ви е харесала. Ще се радваме на кратък отзив — помага на другите купувачи да изберат и на нас да ставаме по-добри. Отнема минута.`)
+    + links.map(card).join("")
+    + (links.length === 1 ? "" : small("Можете да оцените всеки продукт поотделно."))
+    + `<div style="height:6px;line-height:6px;font-size:0">&nbsp;</div>`
+    + small(`<strong style="color:${K.green}">✓ Потвърдена покупка.</strong> Линкът е личен — с него отзивът ви се отбелязва като потвърдена покупка, без да въвеждате телефон. Публикуваме всички отзиви, добри и лоши, след кратка проверка.`);
+  const html = layout({ title: "Как ви се стори поръчката?", preheader: "Оценете " + links.map((l) => l.name).join(", ") + " — отнема минута.", body, why: WHY });
   const text = [
     "Как ви се стори поръчката" + (first ? ", " + first : "") + "?", "",
     "Надяваме се поръчка " + o.code + " да ви е харесала. Ще се радваме на кратък отзив:", "",
     ...links.map((l) => l.name + ": " + l.url), "",
     "Линкът е личен — с него отзивът се отбелязва като „Потвърдена покупка“.",
-    "Умаревска Ябълка — " + SITE,
-    "Не искате покани за отзив? Пишете ни на " + OPT_OUT + ".",
-  ].join("\n");
+  ].join("\n") + textFooter("Получавате това писмо еднократно. Не искате покани за отзив? Пишете ни на " + OPT_OUT + ".");
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { "Authorization": "Bearer " + API_KEY, "Content-Type": "application/json", "Idempotency-Key": "review-invite-" + o.id },
