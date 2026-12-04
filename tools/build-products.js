@@ -28,7 +28,7 @@ const write = (f, s) => fs.writeFileSync(path.join(ROOT, f), s);
 const exists = f => fs.existsSync(path.join(ROOT, f));
 const today = new Date().toISOString().slice(0, 10);
 const MANIFEST = 'products-pages.js';
-const VER = { css: 3, js: 4 };   /* вдигат се при промяна на product.css / um-products.js */
+const VER = { css: 4, js: 5, rv: 1 };   /* вдигат се при промяна на product.css / um-products.js / um-reviews.js */
 
 function replaceOnce(s, re, to, what) {
   if (!re.test(s)) throw new Error('Шаблонът не съдържа: ' + what);
@@ -102,7 +102,7 @@ function mirrorImages() {
   shell = replaceOnce(shell, /<script src="articles\.js[^"]*"><\/script>\s*<script src="article\.js[^"]*"><\/script>/,
     '<script src="' + MANIFEST + '?v=' + mv + '"></script>', 'скриптовете на статията');
   shell = replaceOnce(shell, /(<script src="script\.js[^"]*"><\/script>)/, shell.match(/<script src="script\.js[^"]*"><\/script>/)[0]
-    + '\n  <script src="um-products.js?v=' + VER.js + '"></script>', 'script.js');
+    + '\n  <script src="um-products.js?v=' + VER.js + '"></script>\n  <script src="um-reviews.js?v=' + VER.rv + '"></script>', 'script.js');
   shell = shell.replace('<!DOCTYPE html>', '<!DOCTYPE html>\n<!-- Генерирано от tools/build-products.js от продуктите в базата и article.html — не редактирайте на ръка. -->');
 
   const moreSection = cards => `<section class="more">
@@ -112,11 +112,13 @@ function mirrorImages() {
     </div>
     <div class="more__grid" id="moreProducts">${cards}</div>
   </section>`;
+  /* отзивите се рисуват от um-reviews.js (одобрените от панела) */
+  const reviewsSection = '<section class="reviews" id="otzivi" aria-labelledby="otziviTitle" hidden></section>';
   const page = (head, main, cards) => {
     let s = shell;
     s = replaceOnce(s, /<title>[\s\S]*?<link rel="preconnect"/, head + '\n  <link rel="preconnect"', 'блока от <title> до preconnect');
     s = replaceOnce(s, /<main class="article" id="articleRoot">[\s\S]*?<\/main>/, main, '<main id="articleRoot">');
-    s = replaceOnce(s, /<section class="more">[\s\S]*?<\/section>/, moreSection(cards), 'секцията „още“');
+    s = replaceOnce(s, /<section class="more">[\s\S]*?<\/section>/, reviewsSection + '\n\n  ' + moreSection(cards), 'секцията „още“');
     return s;
   };
 

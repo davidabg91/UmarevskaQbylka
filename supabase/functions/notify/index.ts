@@ -1,6 +1,6 @@
 // Известия на телефона на собственика (Web Push) — Умаревска Ябълка.
 //
-// Базата вика тази функция при всяка нова поръчка, заявка за абонамент или запитване.
+// Базата вика тази функция при всяка нова поръчка, заявка за абонамент, запитване или отзив.
 // Функцията НЕ вярва на заявката: сама чете от базата кои редове още не са известени,
 // маркира ги и праща известие до всяко устройство, на което собственикът е включил известията.
 // Затова е безопасно адресът ѝ да е публичен — най-много да изпрати вече чакащите известия.
@@ -152,10 +152,11 @@ Deno.serve(async (req) => {
       return json({ ok: true, ...r });
     }
 
-    const [orders, subs, msgs] = await Promise.all([
+    const [orders, subs, msgs, revs] = await Promise.all([
       claim("orders", "id, code, customer_name, total, delivery"),
       claim("subscriptions", "id, plan, customer_name, price"),
       claim("messages", "id, customer_name, message"),
+      claim("reviews", "id, rating, author, body"),
     ]);
     const messages = [
       ...orders.map((o) => ({
@@ -169,6 +170,10 @@ Deno.serve(async (req) => {
       ...msgs.map((m) => ({
         title: "Ново запитване от " + cut(m.customer_name || "посетител", 40), body: cut(m.message, 120),
         tag: "msg-" + m.id, url: "admin.html#messages",
+      })),
+      ...revs.map((r) => ({
+        title: "Нов отзив " + "★".repeat(Number(r.rating) || 0) + "☆".repeat(5 - (Number(r.rating) || 0)) + " — чака одобрение",
+        body: cut(r.author, 40) + (r.body ? ": " + cut(r.body, 110) : ""), tag: "rev-" + r.id, url: "admin.html#reviews",
       })),
     ];
     if (!messages.length) return json({ ok: true, new: 0 });

@@ -228,6 +228,7 @@
   function bind(p) {
     current = p;
     root.dataset.pid = p.id;
+    try { document.dispatchEvent(new CustomEvent('um:product', { detail: { id: p.id, name: nameOf(p) } })); } catch (e) {}   /* за отзивите (um-reviews.js) */
   }
   root.addEventListener('click', function (e) {
     var p = current, box = e.target.closest('#productOrder');
@@ -275,7 +276,9 @@
   function setSchema(p, url) {
     var el = document.getElementById('ldProduct');
     if (!el) { el = document.createElement('script'); el.type = 'application/ld+json'; el.id = 'ldProduct'; document.head.appendChild(el); }
-    el.textContent = JSON.stringify(schema(p, url));
+    var o = schema(p, url);
+    if (typeof window.umReviewSchema === 'function') o = window.umReviewSchema(o);   /* средна оценка и отзиви */
+    el.textContent = JSON.stringify(o);
   }
   function notFound() {
     root.innerHTML = '<div class="article__notfound"><h1>Продуктът не е намерен</h1><p>Възможно е връзката да е остаряла или продуктът вече да не се предлага.</p>'

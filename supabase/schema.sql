@@ -533,3 +533,85 @@ $job$);
 
 -- кога собственикът е звъннал на клиента, че пратката го чака в офис (напомнянето в „Пратки“ се скрива)
 alter table public.orders add column if not exists office_called_at timestamptz;
+
+-- ============================================================================
+--  Отзиви за продуктите — само от клиенти с доставена поръчка на продукта
+--  Записват се САМО през функцията supabase/functions/reviews (тя проверява телефона или личния линк).
+--  Всички виждат само одобрените отзиви и само колоните за показване (без поръчката и статуса).
+--  Собственикът одобрява, скрива, изтрива и отговаря от админ панела.
+-- ============================================================================
+alter table public.orders
+  add column if not exists done_at           timestamptz,                -- кога поръчката е станала „Завършена“ (за поканата за отзив)
+  add column if not exists review_token      text unique check (char_length(review_token) <= 64),   -- личен линк за отзив
+  add column if not exists review_invited_at timestamptz;                -- кога е изпратен имейлът с поканата
+
+create or replace function public.um_order_done_at()
+returns trigger language plpgsql set search_path = public as $$
+begin
+  if new.status = 'done' and old.status is distinct from 'done' then new.done_at := now(); end if;
+  return new;
+end $$;
+drop trigger if exists um_order_done_at on public.orders;
+create trigger um_order_done_at before update of status on public.orders for each row execute function public.um_order_done_at();
+
+create table if not exists public.reviews (
+  id            uuid primary key default gen_random_uuid(),
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now(),
+  product_id    uuid not null references public.products (id) on delete cascade,
+  order_id      uuid references public.orders (id) on delete set null,
+  rating        smallint not null check (rating between 1 and 5),
+  body          text not null default '' check (char_length(body) <= 2000),
+  author        text not null check (char_length(author) between 1 and 60),
+  photo_url     text check (char_length(photo_url) <= 400),
+  purchased_on  date,                                                     -- кога е поръчано („Потвърдена покупка · ноември 2026“)
+  status        text not null default 'pending' check (status in ('pending', 'approved', 'hidden')),
+  reply         text check (char_length(reply) <= 1500),                  -- публичен отговор от стопанството
+  reply_at      timestamptz,
+  source        text check (source in ('link', 'phone')),
+  notified_at   timestamptz,
+  unique (order_id, product_id)
+);
+create index if not exists reviews_product_idx on public.reviews (product_id, created_at desc);
+alter table public.reviews enable row level security;
+revoke all on public.reviews from anon, authenticated;
+grant select (id, created_at, updated_at, product_id, rating, body, author, photo_url, purchased_on, reply, reply_at) on public.reviews to anon;
+grant select, update, delete on public.reviews to authenticated;
+drop policy if exists "public read approved reviews" on public.reviews;
+create policy "public read approved reviews" on public.reviews for select to anon using (status = 'approved');
+drop policy if exists "admin select reviews" on public.reviews;
+create policy "admin select reviews" on public.reviews for select to authenticated using (status = 'approved' or public.is_admin());
+drop policy if exists "admin update reviews" on public.reviews;
+create policy "admin update reviews" on public.reviews for update to authenticated using (public.is_admin()) with check (public.is_admin());
+drop policy if exists "admin delete reviews" on public.reviews;
+create policy "admin delete reviews" on public.reviews for delete to authenticated using (public.is_admin());
+
+-- опити за проверка по телефон (срещу налучкване); пазят се само хеш на адреса и часът
+create table if not exists public.review_attempts (
+  id  bigserial primary key,
+  at  timestamptz not null default now(),
+  ip  text not null
+);
+create index if not exists review_attempts_at_idx on public.review_attempts (at);
+alter table public.review_attempts enable row level security;
+revoke all on public.review_attempts from anon, authenticated;
+
+-- снимките към отзивите (качва ги само функцията)
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('reviews', 'reviews', true, 2097152, array['image/jpeg'])
+on conflict (id) do nothing;
+
+-- известие на телефона на собственика при нов отзив
+drop trigger if exists um_notify_reviews on public.reviews;
+create trigger um_notify_reviews after insert on public.reviews for each row execute function public.um_notify_new();
+
+-- покана за отзив по имейл веднъж на ден (2 дни след като поръчката стане „Завършена“; всяка поръчка само веднъж)
+select cron.unschedule(jobid) from cron.job where jobname = 'review-invites';
+select cron.schedule('review-invites', '0 7 * * *', $job$
+  select net.http_post(
+    url := 'https://cjxmwgnxxxteoodtqjsp.supabase.co/functions/v1/reviews',
+    headers := '{"Content-Type":"application/json"}'::jsonb,
+    body := '{"action":"invite"}'::jsonb,
+    timeout_milliseconds := 60000
+  );
+$job$);

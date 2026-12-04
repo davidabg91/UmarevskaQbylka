@@ -23,7 +23,7 @@
   const SECTIONS = { hero: 'Начален екран', story: 'Нашата история', values: 'Нашето обещание', shop: 'Магазин', subscribe: 'Абонамент',
     gallery: 'Галерия', media: 'В медиите', blog: 'Блог', locations: 'Обекти', contact: 'Контакти', footer: 'Футър', article: 'Статии от блога' };
   const DEVICES = { mobile: 'Телефон', tablet: 'Таблет', desktop: 'Компютър' };
-  const TITLES = { home: 'Табло', orders: 'Поръчки', ships: 'Пратки', subs: 'Абонаменти', calendar: 'Доставки по абонаменти', messages: 'Запитвания', stats: 'Статистика', carts: 'Изоставени кошници', products: 'Продукти и промоции', plans: 'Абонаментни планове' };
+  const TITLES = { home: 'Табло', orders: 'Поръчки', ships: 'Пратки', subs: 'Абонаменти', calendar: 'Доставки по абонаменти', messages: 'Запитвания', reviews: 'Отзиви', stats: 'Статистика', carts: 'Изоставени кошници', products: 'Продукти и промоции', plans: 'Абонаментни планове' };
   const COURIER = { econt: 'Еконт', speedy: 'Спиди', pigeon: 'Pigeon Express' };
   /* как и къде се получава поръчката — с думи */
   const deliveryText = o => o.delivery === 'pickup' ? 'Вземане от обект: ' + (o.pickup_place || '—')
@@ -32,7 +32,7 @@
   const shipText = o => o.delivery === 'pickup' ? 'няма' : o.delivery_price != null ? money(o.delivery_price) : 'уточнява се';
   const badge = (map, st) => { const m = map[st] || [st, 'off']; return `<span class="badge badge--${m[1]}">${esc(m[0])}</span>`; };
 
-  const S = { view: 'home', range: 7, orders: [], subs: [], msgs: [], deliveries: [], events: [], stats: null, products: [], plans: [], banner: null,
+  const S = { view: 'home', range: 7, orders: [], subs: [], msgs: [], reviews: [], deliveries: [], events: [], stats: null, products: [], plans: [], banner: null,
               shipments: [], courierCfg: null, lb: null, drawerOrder: null, orderFilter: 'all', orderSearch: '', calMonth: null,
               orderTab: 'list', ostat: { preset: '30', from: '', to: '' } };
 
@@ -80,10 +80,11 @@
         columns: 'created_at,session_id,visitor_id,type,name,path,device,referrer,data' }),
       D.select('products', { order: 'sort.asc' }), D.select('plans', { order: 'sort.asc' }),
       D.select('site_settings', { order: 'key.asc' }),
-      D.select('shipments').catch(err => { if (err && err.auth) throw err; return []; })
+      D.select('shipments').catch(err => { if (err && err.auth) throw err; return []; }),
+      D.select('reviews').catch(err => { if (err && err.auth) throw err; return []; })
     ]).then(r => {
       S.orders = r[0]; S.subs = r[1]; S.msgs = r[2]; S.deliveries = r[3]; S.events = r[4];
-      S.products = r[5]; S.plans = r[6]; S.shipments = r[8] || [];
+      S.products = r[5]; S.plans = r[6]; S.shipments = r[8] || []; S.reviews = r[9] || [];
       const bn = (r[7] || []).find(x => x.key === 'promo_banner'); S.banner = bn ? bn.value : null;
       S.stats = analyze(S.events);
       render();
@@ -580,6 +581,59 @@
         <button class="btn btn--danger btn--sm" data-msgdel="${esc(m.id)}">Изтрий</button></div></article>`).join('') + '</div>';
   }
 
+  /* ====================================================================== отзиви */
+  const REV_ST = { pending: ['Чака одобрение', 'new'], approved: ['Публикуван', 'ok'], hidden: ['Скрит', 'off'] };
+  const starsTxt = n => '★'.repeat(+n || 0) + '☆'.repeat(5 - (+n || 0));
+  const productName = id => { const p = S.products.find(x => x.id === id); return p ? (p.category === 'variety' ? 'Ябълки ' + p.name : p.name) : 'Изтрит продукт'; };
+  function viewReviews() {
+    const f = S.revFilter || 'pending', all = S.reviews;
+    const counts = { all: all.length }; all.forEach(r => { counts[r.status] = (counts[r.status] || 0) + 1; });
+    const pub = all.filter(r => r.status === 'approved');
+    const avg = pub.length ? pub.reduce((a, r) => a + +r.rating, 0) / pub.length : 0;
+    const list = all.filter(r => f === 'all' || r.status === f);
+    const chips = [['pending', 'Чакат одобрение'], ['approved', 'Публикувани'], ['hidden', 'Скрити'], ['all', 'Всички']];
+    return `<div class="tiles">
+        <div class="tile"><span class="tile__label">Чакат одобрение</span><span class="tile__value">${num(counts.pending || 0)}</span><span class="tile__sub">не се виждат на сайта</span></div>
+        <div class="tile"><span class="tile__label">Публикувани</span><span class="tile__value">${num(pub.length)}</span><span class="tile__sub">на страниците на продуктите</span></div>
+        <div class="tile"><span class="tile__label">Средна оценка</span><span class="tile__value">${pub.length ? avg.toFixed(1).replace('.', ',') : '—'}</span><span class="tile__sub">от публикуваните</span></div>
+      </div>
+      <div class="card"><div class="card__head"><div class="chips">${chips.map(c => `<button class="chip${f === c[0] ? ' active' : ''}" data-rvf="${c[0]}">${esc(c[1])}<b>${num(counts[c[0]] || 0)}</b></button>`).join('')}</div></div>
+      <p class="note">Отзив може да остави само клиент с доставена поръчка на продукта (проверка по телефона или по личния линк от имейла). Публикувайте и отрицателните — скривайте само обидни, рекламни или с лични данни. Така пише на сайта („Как проверяваме отзивите“) и така изисква законът.</p></div>
+      ${list.length ? '<div class="msgs">' + list.map(revCard).join('') + '</div>' : `<div class="card"><div class="empty">${f === 'pending' ? 'Няма отзиви, които чакат одобрение.' : 'Няма отзиви тук.'}</div></div>`}`;
+  }
+  function revCard(r) {
+    const o = S.orders.find(x => x.id === r.order_id);
+    return `<article class="msg rev${r.status === 'pending' ? ' msg--new' : ''}">
+      <div class="msg__head"><span><span class="rev__stars" aria-label="${esc(r.rating)} от 5">${starsTxt(r.rating)}</span> <b>${esc(r.author)}</b> · ${esc(productName(r.product_id))}</span>
+        <span class="note">${esc(fmtDT(r.created_at))} ${badge(REV_ST, r.status)}</span></div>
+      ${r.body ? `<p class="msg__text">${esc(r.body)}</p>` : '<p class="note">(само оценка, без текст)</p>'}
+      ${r.photo_url ? `<a href="${esc(r.photo_url)}" target="_blank" rel="noopener"><img class="rev__photo" src="${esc(r.photo_url)}" alt="Снимка към отзива" loading="lazy"></a>` : ''}
+      <p class="note">Потвърдена покупка: ${o ? `<button class="linkbtn" data-order="${esc(o.id)}">поръчка ${esc(o.code)}</button> · ${esc(o.customer_name)}` : 'поръчката е изтрита'} · ${r.source === 'link' ? 'с личния линк' : 'с телефона от поръчката'}</p>
+      <label class="field">Отговор от вас (вижда се под отзива)<textarea id="rvReply-${esc(r.id)}" maxlength="2000" rows="2">${esc(r.reply || '')}</textarea></label>
+      <div class="msg__foot">
+        ${r.status !== 'approved' ? `<button class="btn btn--green btn--sm" data-rvst="${esc(r.id)}" data-st="approved">Публикувай</button>` : ''}
+        ${r.status !== 'hidden' ? `<button class="btn btn--ghost btn--sm" data-rvst="${esc(r.id)}" data-st="hidden">Скрий</button>` : ''}
+        <button class="btn btn--ghost btn--sm" data-rvreply="${esc(r.id)}">Запази отговора</button>
+        <button class="btn btn--danger btn--sm" data-rvdel="${esc(r.id)}">Изтрий</button></div></article>`;
+  }
+  /* личните линкове за отзив към поръчка — за SMS / Viber, ако клиентът няма имейл */
+  function revLinks(id, btn) {
+    const o = S.orders.find(x => x.id === id), box = $('#rvLinks'); if (!o || !box) return;
+    btn.disabled = true; box.innerHTML = '<p class="note">Зареждане…</p>';
+    guard(D.callFunction('reviews', '', { action: 'link', order_id: id })).then(r => {
+      const links = (r && r.links) || [];
+      if (!links.length) { box.innerHTML = '<p class="note">Продуктите от тази поръчка вече не се продават — няма за какво да се остави отзив.</p>'; return; }
+      const first = String(o.customer_name || '').trim().split(/\s+/)[0];
+      const text = 'Здравейте' + (first ? ', ' + first : '') + '! Благодарим за поръчката от Умаревска Ябълка. Ще се радваме на кратък отзив: ' + links.map(l => l.url).join(' ');
+      S.revText = text;
+      box.innerHTML = `<ul class="items">${links.map(l => `<li><span>${esc(l.name)}<small>${esc(l.url)}</small></span></li>`).join('')}</ul>
+        <div class="actions"><button class="btn btn--ghost btn--sm" data-rvcopy>Копирай съобщението</button>
+          ${o.phone ? `<a class="btn btn--ghost btn--sm" href="sms:${esc(digits(o.phone))}?body=${encodeURIComponent(text)}">SMS</a>
+          <a class="btn btn--ghost btn--sm" href="viber://forward?text=${encodeURIComponent(text)}">Viber</a>` : ''}</div>
+        <p class="note">Линкът е личен за тази поръчка — с него клиентът оставя отзив без да въвежда телефон.</p>`;
+    }).catch(() => { box.innerHTML = '<p class="note">Линкът не се зареди. Опитайте пак.</p>'; }).finally(() => { btn.disabled = false; });
+  }
+
   function viewStats() {
     const st = S.stats;
     const fLabels = ['Посетиха сайта', 'Разгледаха магазина', 'Сложиха в кошницата', 'Отвориха поръчката', 'Поръчаха'];
@@ -908,6 +962,7 @@
         ${o.delivery_price ? `<li><span>Доставка</span><b>${money(o.delivery_price)}</b></li>` : ''}
         <li><span>Общо</span><b class="sum">${money((+o.total || 0) + (+o.delivery_price || 0))}</b></li></ul>
       <section class="ships" id="shipSec">${shipSection(o)}</section>
+      ${o.status !== 'cancelled' ? `<div class="field">Отзив от клиента<div class="actions"><button class="btn btn--ghost btn--sm" data-rvlink="${esc(o.id)}">Линк за отзив</button></div></div><div id="rvLinks"></div>` : ''}
       <div class="field">Смени статуса<div class="actions">${Object.keys(ORDER_ST).map(k => `<button class="btn ${o.status === k ? 'btn--green' : 'btn--ghost'} btn--sm" data-ostatus="${k}" data-id="${esc(o.id)}">${esc(ORDER_ST[k][0])}</button>`).join('')}</div></div>
       <label class="field">Вътрешна бележка (вижда я само собственикът)<textarea id="oNote" maxlength="2000">${esc(o.admin_note || '')}</textarea></label>
       <div class="actions"><button class="btn btn--primary btn--sm" data-onote="${esc(o.id)}">Запази бележката</button>
@@ -1490,7 +1545,7 @@
   function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
 
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-view],[data-go],[data-range],[data-order],[data-sub],[data-close-drawer],[data-ofilter],[data-csv],[data-ics],[data-cal],[data-deliver],[data-ostatus],[data-onote],[data-odel],[data-sstatus],[data-ssave],[data-sdel],[data-msgread],[data-msgdel],[data-push],[data-install],[data-product],[data-pnew],[data-psave],[data-pdel],[data-plan],[data-plnew],[data-plsave],[data-pldel],[data-bnsave],[data-otab],[data-oper],[data-ocalled]');
+    const t = e.target.closest('[data-view],[data-go],[data-range],[data-order],[data-sub],[data-close-drawer],[data-ofilter],[data-csv],[data-ics],[data-cal],[data-deliver],[data-ostatus],[data-onote],[data-odel],[data-sstatus],[data-ssave],[data-sdel],[data-msgread],[data-msgdel],[data-push],[data-install],[data-product],[data-pnew],[data-psave],[data-pdel],[data-plan],[data-plnew],[data-plsave],[data-pldel],[data-bnsave],[data-otab],[data-oper],[data-ocalled],[data-rvf],[data-rvst],[data-rvreply],[data-rvdel],[data-rvlink],[data-rvcopy]');
     if (!t) return;
     const ds = t.dataset;
     if (ds.view || ds.go) { S.view = ds.view || ds.go; try { history.replaceState(null, '', '#' + S.view); } catch (err) {} render(); window.scrollTo(0, 0); }
@@ -1528,6 +1583,18 @@
     else if (ds.sdel) { if (confirm('Да изтрия ли този абонамент завинаги?')) guard(D.remove('subscriptions', ds.sdel)).then(() => { S.subs = S.subs.filter(s => s.id !== ds.sdel); closeDrawer(); render(); toast('Абонаментът е изтрит'); }); }
     else if (ds.msgread) guard(D.update('messages', ds.msgread, { status: 'read' })).then(() => { patchLocal(S.msgs, ds.msgread, { status: 'read' }); render(); });
     else if (ds.msgdel) { if (confirm('Да изтрия ли това запитване?')) guard(D.remove('messages', ds.msgdel)).then(() => { S.msgs = S.msgs.filter(m => m.id !== ds.msgdel); render(); }); }
+    else if (ds.rvf) { S.revFilter = ds.rvf; render(); }
+    else if (ds.rvst) {
+      const patch = { status: ds.st, updated_at: new Date().toISOString() };
+      guard(D.update('reviews', ds.rvst, patch)).then(() => { patchLocal(S.reviews, ds.rvst, patch); render(); toast(ds.st === 'approved' ? 'Отзивът е публикуван на сайта' : 'Отзивът е скрит от сайта'); });
+    }
+    else if (ds.rvreply) {
+      const v = ($('#rvReply-' + ds.rvreply) || {}).value || '', patch = { reply: v.trim() || null, reply_at: v.trim() ? new Date().toISOString() : null };
+      guard(D.update('reviews', ds.rvreply, patch)).then(() => { patchLocal(S.reviews, ds.rvreply, patch); toast(patch.reply ? 'Отговорът е запазен' : 'Отговорът е махнат'); });
+    }
+    else if (ds.rvdel) { if (confirm('Да изтрия ли този отзив завинаги? (Ако само не искате да се вижда, натиснете „Скрий“.)')) guard(D.remove('reviews', ds.rvdel)).then(() => { S.reviews = S.reviews.filter(r => r.id !== ds.rvdel); render(); toast('Отзивът е изтрит'); }); }
+    else if (ds.rvlink) revLinks(ds.rvlink, t);
+    else if ('rvcopy' in ds) { (navigator.clipboard ? navigator.clipboard.writeText(S.revText || '') : Promise.reject()).then(() => toast('Съобщението е копирано'), () => toast('Копирането не успя — маркирайте линка ръчно')); }
   });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') closeDrawer();
@@ -1574,14 +1641,14 @@
 
   /* ====================================================================== рисуване */
   function render() {
-    const views = { home: viewHome, orders: viewOrders, ships: viewShips, subs: viewSubs, calendar: viewCalendar, messages: viewMessages, stats: viewStats, carts: viewCarts, products: viewProducts, plans: viewPlans };
+    const views = { home: viewHome, orders: viewOrders, ships: viewShips, subs: viewSubs, calendar: viewCalendar, messages: viewMessages, reviews: viewReviews, stats: viewStats, carts: viewCarts, products: viewProducts, plans: viewPlans };
     $('#viewTitle').textContent = TITLES[S.view];
     $('#range').hidden = !(S.view === 'home' || S.view === 'stats' || S.view === 'carts');
     $$('#nav button').forEach(b => b.classList.toggle('active', b.dataset.view === S.view));
     const navEl = document.getElementById('nav'), act = navEl && navEl.querySelector('button.active');      /* на телефон: избраният таб да се вижда в лентата */
     if (act && navEl.scrollWidth > navEl.clientWidth) navEl.scrollTo({ left: Math.max(0, act.offsetLeft - navEl.offsetLeft - 44), behavior: 'smooth' });
     const badges = { orders: S.orders.filter(o => o.status === 'new').length, subs: S.subs.filter(s => s.status === 'new').length,
-                     messages: S.msgs.filter(m => m.status === 'new').length, calendar: reminders().filter(x => x.late || x.today).length,
+                     messages: S.msgs.filter(m => m.status === 'new').length, reviews: S.reviews.filter(r => r.status === 'pending').length, calendar: reminders().filter(x => x.late || x.today).length,
                      ships: S.shipments.filter(s => s.final && !s.delivered_at && !s.cancelled_at && s.env !== 'demo').length + officeWaits().length };
     $$('[data-badge]').forEach(i => { const n = badges[i.dataset.badge] || 0; i.textContent = n; i.classList.toggle('on', n > 0); });
     $('#view').innerHTML = views[S.view]();

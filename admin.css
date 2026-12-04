@@ -334,3 +334,9 @@ td.num .shipmini{text-align:right}
 tfoot th{background:transparent;border-top:2px solid var(--line);color:var(--ink)}
 tfoot th.num{text-align:right}
 .tight th,.tight td{padding:.55rem .6rem}
+
+/* отзиви */
+.rev__stars{color:#e0a82e;letter-spacing:.05em;font-size:1.05rem}
+.rev__photo{display:block;max-width:160px;max-height:160px;object-fit:cover;border-radius:12px;border:1px solid var(--line);margin:.6rem 0}
+.rev .field{margin-top:.7rem}
+.rev .note .linkbtn{font-size:inherit}
