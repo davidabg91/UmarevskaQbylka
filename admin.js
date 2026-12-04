@@ -33,7 +33,8 @@
   const badge = (map, st) => { const m = map[st] || [st, 'off']; return `<span class="badge badge--${m[1]}">${esc(m[0])}</span>`; };
 
   const S = { view: 'home', range: 7, orders: [], subs: [], msgs: [], deliveries: [], events: [], stats: null, products: [], plans: [], banner: null,
-              shipments: [], courierCfg: null, lb: null, drawerOrder: null, orderFilter: 'all', orderSearch: '', calMonth: null };
+              shipments: [], courierCfg: null, lb: null, drawerOrder: null, orderFilter: 'all', orderSearch: '', calMonth: null,
+              orderTab: 'list', ostat: { preset: '30', from: '', to: '' } };
 
   /* ====================================================================== вход */
   const loginEl = $('#login'), appEl = $('#app');
@@ -369,7 +370,139 @@
         <td>${(o.items || []).map(i => esc(i.name) + ' × ' + esc(i.qty)).join('<br>')}<small>${esc(deliveryText(o))}</small></td>
         <td class="num">${money(o.total)}</td><td>${badge(ORDER_ST, o.status)}${shipMini(o)}</td></tr>`).join('') + '</tbody></table></div>';
   }
+  const orderTabs = () => `<div class="otabs" role="tablist">${[['list', 'Списък'], ['stats', 'Статистика']].map(t =>
+    `<button role="tab" aria-selected="${S.orderTab === t[0]}" class="${S.orderTab === t[0] ? 'active' : ''}" data-otab="${t[0]}">${t[1]}</button>`).join('')}</div>`;
   function viewOrders() {
+    if (S.orderTab === 'stats') return orderTabs() + viewOrderStats();
+    return orderTabs() + viewOrderList();
+  }
+
+  /* --- статистика на поръчките за избран период --- */
+  const OPER = [['today', 'Днес'], ['7', '7 дни'], ['30', '30 дни'], ['month', 'Този месец'], ['prev', 'Миналия месец'], ['year', 'Тази година'], ['all', 'Всичко']];
+  const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+  const dayOf = iso => { const d = new Date(iso); d.setHours(0, 0, 0, 0); return d; };
+  function ostatRange() {
+    const t = today0(), y = t.getFullYear(), m = t.getMonth(), p = S.ostat.preset;
+    if (p === 'today') return { from: t, to: t };
+    if (p === '7' || p === '30') return { from: addDays(t, 1 - +p), to: t };
+    if (p === 'month') return { from: new Date(y, m, 1), to: t };
+    if (p === 'prev') return { from: new Date(y, m - 1, 1), to: new Date(y, m, 0) };
+    if (p === 'year') return { from: new Date(y, 0, 1), to: t };
+    if (p === 'all') {
+      const first = S.orders.reduce((a, o) => (!a || o.created_at < a ? o.created_at : a), null);
+      return { from: first ? dayOf(first) : t, to: t };
+    }
+    let from = S.ostat.from ? parseDay(S.ostat.from) : t, to = S.ostat.to ? parseDay(S.ostat.to) : t;
+    if (from > to) { const x = from; from = to; to = x; }
+    return { from, to };
+  }
+  /* с какво се сравнява: месец с предходния месец, година с миналата, иначе същия брой дни точно преди това */
+  function prevRange(from, to, days) {
+    const p = S.ostat.preset, y = from.getFullYear(), m = from.getMonth();
+    if (p === 'all') return null;
+    if (p === 'prev') return { from: new Date(y, m - 1, 1), to: new Date(y, m, 0), text: 'с предходния месец' };
+    if (p === 'month') return { from: new Date(y, m - 1, 1), to: new Date(y, m - 1, Math.min(to.getDate(), new Date(y, m, 0).getDate())), text: 'със същите дни на предходния месец' };
+    if (p === 'year') return { from: new Date(y - 1, 0, 1), to: new Date(y - 1, to.getMonth(), to.getDate()), text: 'със същия период миналата година' };
+    return { from: addDays(from, -days), to: addDays(from, -1), text: days === 1 ? 'с предходния ден' : 'с предходните ' + num(days) + ' дни' };
+  }
+  const ordersBetween = (from, to) => { const a = from.getTime(), b = addDays(to, 1).getTime();
+    return S.orders.filter(o => { const t = new Date(o.created_at).getTime(); return t >= a && t < b; }); };
+  /* „10 кг, Едър (8,5+ см) · 2 €/кг“ → 10; продуктите на бройка (сок, оцет) нямат килограми */
+  const itemKg = i => { const m = /^\s*(\d+(?:[.,]\d+)?)\s*кг/i.exec(i.meta || ''); return m ? parseFloat(m[1].replace(',', '.')) : 0; };
+  const kgText = v => (Math.round(v * 10) / 10).toLocaleString('bg-BG') + ' кг';
+  const delta = (now, before) => {
+    if (!before) return '';
+    const d = Math.round((now - before) / before * 100);
+    return `<span class="delta delta--${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '↑' : '↓'} ${Math.abs(d)}%</span>`;
+  };
+  function orderSums(list) {
+    const ok = list.filter(o => o.status !== 'cancelled');
+    const r = { ok, cancelled: list.length - ok.length, revenue: 0, kg: 0, pcs: 0, products: {}, packs: {}, couriers: {} };
+    ok.forEach(o => {
+      r.revenue += +o.total || 0;
+      (o.items || []).forEach(i => {
+        const q = +i.qty || 0, kg = itemKg(i) * q, name = i.name || 'Без име';
+        const p = r.products[name] || (r.products[name] = { kg: 0, pcs: 0, revenue: 0, orders: new Set() });
+        p.revenue += q * (+i.price || 0); p.orders.add(o.id);
+        if (kg) { p.kg += kg; r.kg += kg; const pk = itemKg(i) + ' кг'; r.packs[pk] = (r.packs[pk] || 0) + q; }
+        else { p.pcs += q; r.pcs += q; }
+      });
+      const c = o.delivery === 'pickup' ? 'pickup' : (o.courier || 'other');
+      const k = r.couriers[c] || (r.couriers[c] = { n: 0, office: 0, address: 0, ship: 0, shipN: 0, revenue: 0 });
+      k.n++; k.revenue += +o.total || 0;
+      if (o.delivery === 'office') k.office++; else if (o.delivery === 'address') k.address++;
+      if (o.delivery !== 'pickup' && o.delivery_price != null) { k.ship += +o.delivery_price || 0; k.shipN++; }
+    });
+    return r;
+  }
+  function revenuePoints(list, from, to) {
+    const days = Math.round((to - from) / 86400000) + 1, sum = {};
+    const ok = list.filter(o => o.status !== 'cancelled');
+    if (days === 1) {
+      ok.forEach(o => { const h = new Date(o.created_at).getHours(); sum[h] = (sum[h] || 0) + (+o.total || 0); });
+      return Array.from({ length: 24 }, (_, h) => ({ label: pad(h) + ':00', tip: pad(h) + ':00–' + pad(h) + ':59', v: Math.round((sum[h] || 0) * 100) / 100 }));
+    }
+    if (days <= 62) {
+      ok.forEach(o => { const k = dayKey(new Date(o.created_at)); sum[k] = (sum[k] || 0) + (+o.total || 0); });
+      const pts = [];
+      for (let d = new Date(from); d <= to; d.setDate(d.getDate() + 1)) pts.push({ label: pad(d.getDate()) + '.' + pad(d.getMonth() + 1),
+        tip: d.toLocaleDateString('bg-BG', { weekday: 'long', day: 'numeric', month: 'long' }), v: Math.round((sum[dayKey(d)] || 0) * 100) / 100 });
+      return pts;
+    }
+    ok.forEach(o => { const d = new Date(o.created_at), k = d.getFullYear() + '-' + pad(d.getMonth() + 1); sum[k] = (sum[k] || 0) + (+o.total || 0); });
+    const pts = [];
+    for (let d = new Date(from.getFullYear(), from.getMonth(), 1); d <= to; d.setMonth(d.getMonth() + 1)) {
+      const k = d.getFullYear() + '-' + pad(d.getMonth() + 1);
+      pts.push({ label: d.toLocaleDateString('bg-BG', { month: 'short' }) + ' ' + String(d.getFullYear()).slice(2), tip: d.toLocaleDateString('bg-BG', { month: 'long', year: 'numeric' }), v: Math.round((sum[k] || 0) * 100) / 100 });
+    }
+    return pts;
+  }
+  function viewOrderStats() {
+    const { from, to } = ostatRange();
+    const days = Math.round((to - from) / 86400000) + 1;
+    const list = ordersBetween(from, to), r = orderSums(list);
+    const pr = prevRange(from, to, days), prev = pr ? orderSums(ordersBetween(pr.from, pr.to)) : null;
+    const n = r.ok.length, avg = n ? r.revenue / n : 0;
+    const label = from.getTime() === to.getTime() ? fmtDay(from) + ' ' + from.getFullYear()
+      : from.toLocaleDateString('bg-BG') + ' – ' + to.toLocaleDateString('bg-BG');
+    const vs = pr ? ` Стрелките сравняват ${pr.text}.` : '';
+    const prods = Object.keys(r.products).map(k => Object.assign({ name: k }, r.products[k])).sort((a, b) => b.revenue - a.revenue);
+    const byKg = prods.filter(p => p.kg).sort((a, b) => b.kg - a.kg);
+    const CNAME = Object.assign({}, COURIER, { pickup: 'Вземане от обект', other: 'Друг' });
+    const cour = Object.keys(r.couriers).map(k => Object.assign({ k }, r.couriers[k])).sort((a, b) => b.n - a.n);
+    const packs = top(r.packs, 8);
+    return `<div class="card ostat-bar">
+        <div class="chips">${OPER.map(p => `<button class="chip${S.ostat.preset === p[0] ? ' active' : ''}" data-oper="${p[0]}">${p[1]}</button>`).join('')}</div>
+        <div class="dates"><label>От<input type="date" id="osFrom" value="${dayKey(from)}" max="${dayKey(today0())}" /></label>
+          <label>До<input type="date" id="osTo" value="${dayKey(to)}" max="${dayKey(today0())}" /></label></div>
+        <p class="note">Период: <b>${esc(label)}</b> · отказаните поръчки не се броят${r.cancelled ? ` (${num(r.cancelled)} в периода)` : ''}.${vs}</p>
+      </div>
+      <div class="tiles">
+        <div class="tile"><span class="tile__label">Оборот</span><span class="tile__value">${money(r.revenue)}</span><span class="tile__sub">${prev ? delta(r.revenue, prev.revenue) + ' ' : ''}за продуктите, без доставката</span></div>
+        <div class="tile"><span class="tile__label">Поръчки</span><span class="tile__value">${num(n)}</span><span class="tile__sub">${prev ? delta(n, prev.ok.length) + ' ' : ''}${days > 1 ? (n / days).toLocaleString('bg-BG', { maximumFractionDigits: 1 }) + ' на ден' : 'за деня'}</span></div>
+        <div class="tile"><span class="tile__label">Средна поръчка</span><span class="tile__value">${money(avg)}</span><span class="tile__sub">${prev && prev.ok.length ? delta(avg, prev.revenue / prev.ok.length) + ' ' : ''}на поръчка</span></div>
+        <div class="tile"><span class="tile__label">Продадени ябълки</span><span class="tile__value">${kgText(r.kg)}</span><span class="tile__sub">${prev ? delta(r.kg, prev.kg) + ' ' : ''}${n ? kgText(r.kg / n) + ' на поръчка' : ''}</span></div>
+        <div class="tile"><span class="tile__label">На бройка</span><span class="tile__value">${num(r.pcs)} бр.</span><span class="tile__sub">сок, оцет и други</span></div>
+      </div>
+      <div class="card"><div class="card__head"><h2>Оборот ${days === 1 ? 'по часове' : days <= 62 ? 'по дни' : 'по месеци'}</h2><small>${esc(label)}</small></div>${columns(revenuePoints(list, from, to), '€')}</div>
+      <div class="grid2">
+        <div class="card"><div class="card__head"><h2>Най-продавани продукти</h2><small>по оборот</small></div>${hbars(prods.slice(0, 10).map(p => ({ label: p.name, v: p.revenue, text: money(p.revenue),
+          sub: [p.kg ? kgText(p.kg) : '', p.pcs ? num(p.pcs) + ' бр.' : '', num(p.orders.size) + ' пор.'].filter(Boolean).join(' · ') })))}</div>
+        <div class="card"><div class="card__head"><h2>Най-много килограми</h2><small>по продукт</small></div>${hbars(byKg.slice(0, 10).map(p => ({ label: p.name, v: p.kg, text: kgText(p.kg), sub: pct(p.kg, r.kg) + '%' })))}</div>
+      </div>
+      <div class="grid2">
+        <div class="card"><div class="card__head"><h2>Куриери</h2><small>брой поръчки</small></div>${hbars(cour.map(c => ({ label: CNAME[c.k] || c.k, v: c.n, text: num(c.n), sub: pct(c.n, n) + '%' })))}
+          ${cour.length ? `<div class="tablewrap tight" style="margin-top:1rem"><table><thead><tr><th>Куриер</th><th class="num">До офис</th><th class="num">До адрес</th><th class="num">Ср. доставка</th></tr></thead><tbody>` +
+            cour.map(c => `<tr><td>${esc(CNAME[c.k] || c.k)}</td><td class="num">${c.k === 'pickup' ? '—' : num(c.office)}</td><td class="num">${c.k === 'pickup' ? '—' : num(c.address)}</td>
+              <td class="num">${c.shipN ? money(c.ship / c.shipN) : '—'}</td></tr>`).join('') + '</tbody></table></div>' : ''}</div>
+        <div class="card"><div class="card__head"><h2>Разфасовки</h2><small>брой продадени опаковки</small></div>${hbars(packs.map(p => ({ label: p.k, v: p.v, text: num(p.v) + ' бр.', sub: kgText(parseFloat(p.k) * p.v) })))}</div>
+      </div>
+      ${prods.length ? `<div class="card"><div class="card__head"><h2>Всички продукти</h2><small>${esc(label)}</small></div><div class="tablewrap"><table><thead><tr><th>Продукт</th><th class="num">Поръчки</th><th class="num">Килограми</th><th class="num">Бройки</th><th class="num">Оборот</th></tr></thead><tbody>` +
+        prods.map(p => `<tr><td>${esc(p.name)}</td><td class="num">${num(p.orders.size)}</td><td class="num">${p.kg ? kgText(p.kg) : '—'}</td><td class="num">${p.pcs ? num(p.pcs) : '—'}</td><td class="num">${money(p.revenue)}</td></tr>`).join('') +
+        `</tbody><tfoot><tr><th>Общо</th><th class="num">${num(n)}</th><th class="num">${kgText(r.kg)}</th><th class="num">${num(r.pcs)}</th><th class="num">${money(prods.reduce((a, p) => a + p.revenue, 0))}</th></tr></tfoot></table></div></div>` : ''}`;
+  }
+
+  function viewOrderList() {
     const counts = { all: S.orders.length };
     S.orders.forEach(o => { counts[o.status] = (counts[o.status] || 0) + 1; });
     const q = S.orderSearch.trim().toLowerCase();
@@ -1307,7 +1440,7 @@
   function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
 
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-view],[data-go],[data-range],[data-order],[data-sub],[data-close-drawer],[data-ofilter],[data-csv],[data-ics],[data-cal],[data-deliver],[data-ostatus],[data-onote],[data-odel],[data-sstatus],[data-ssave],[data-sdel],[data-msgread],[data-msgdel],[data-push],[data-install],[data-product],[data-pnew],[data-psave],[data-pdel],[data-plan],[data-plnew],[data-plsave],[data-pldel],[data-bnsave]');
+    const t = e.target.closest('[data-view],[data-go],[data-range],[data-order],[data-sub],[data-close-drawer],[data-ofilter],[data-csv],[data-ics],[data-cal],[data-deliver],[data-ostatus],[data-onote],[data-odel],[data-sstatus],[data-ssave],[data-sdel],[data-msgread],[data-msgdel],[data-push],[data-install],[data-product],[data-pnew],[data-psave],[data-pdel],[data-plan],[data-plnew],[data-plsave],[data-pldel],[data-bnsave],[data-otab],[data-oper]');
     if (!t) return;
     const ds = t.dataset;
     if (ds.view || ds.go) { S.view = ds.view || ds.go; try { history.replaceState(null, '', '#' + S.view); } catch (err) {} render(); window.scrollTo(0, 0); }
@@ -1328,6 +1461,8 @@
     else if (ds.order) orderDrawer(ds.order);
     else if (ds.sub) subDrawer(ds.sub);
     else if (ds.ofilter) { S.orderFilter = ds.ofilter; render(); }
+    else if (ds.otab) { S.orderTab = ds.otab; render(); }
+    else if (ds.oper) { S.ostat.preset = ds.oper; render(); }
     else if ('csv' in ds) csv();
     else if ('ics' in ds) ics();
     else if (ds.cal) { S.calMonth = new Date(S.calMonth.getFullYear(), S.calMonth.getMonth() + (+ds.cal), 1); render(); }
@@ -1346,6 +1481,12 @@
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') closeDrawer();
     if (e.key === 'Enter' && e.target.matches && e.target.matches('tr.rowlink')) e.target.click();
+  });
+  document.addEventListener('change', e => {
+    if (e.target.id !== 'osFrom' && e.target.id !== 'osTo') return;
+    if (!$('#osFrom').value || !$('#osTo').value) return;
+    S.ostat = { preset: 'custom', from: $('#osFrom').value, to: $('#osTo').value };
+    render();
   });
   document.addEventListener('input', e => {
     if (e.target.id !== 'orderSearch') return;

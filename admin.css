@@ -317,3 +317,20 @@ td.num .shipmini{text-align:right}
   .fields2{grid-template-columns:1fr}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important}}
+
+/* ---------- поръчки: раздели и статистика ---------- */
+.otabs{display:inline-flex;gap:.2rem;background:var(--cream-2);border-radius:999px;padding:.25rem;align-self:flex-start}
+.otabs button{border:0;background:transparent;cursor:pointer;padding:.55rem 1.2rem;border-radius:999px;font-weight:800;font-size:.9rem;color:var(--muted)}
+.otabs button.active{background:#fff;color:var(--ink);box-shadow:var(--shadow-sm)}
+.ostat-bar{display:flex;flex-direction:column;gap:.8rem}
+.ostat-bar .note{margin:0}
+.dates{display:flex;gap:.6rem;flex-wrap:wrap}
+.dates label{display:flex;align-items:center;gap:.45rem;font-size:.78rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.dates input{padding:.5rem .8rem;border-radius:999px;border:1px solid var(--line);background:#fff;font:inherit;font-size:.88rem;font-weight:600;letter-spacing:0;text-transform:none;color:var(--ink)}
+.dates input:focus{outline:none;border-color:var(--green)}
+.delta{font-weight:800;font-size:.78rem;white-space:nowrap}
+.delta--up{color:var(--green)}
+.delta--down{color:var(--red)}
+tfoot th{background:transparent;border-top:2px solid var(--line);color:var(--ink)}
+tfoot th.num{text-align:right}
+.tight th,.tight td{padding:.55rem .6rem}
