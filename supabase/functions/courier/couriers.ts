@@ -427,7 +427,8 @@ function pigeonQuote(d: any): Quote {
   if (Number(d.total_service_fees) > 0) lines.push({ text: "Допълнителни услуги и такси", price: round2(d.total_service_fees) });
   return { price: round2(d.total_price), currency: String(d.currency || "EUR"), lines, expected: null };
 }
-const PIGEON_FINAL = /deliver|cancel|redirect|untracked|return|refus|lost|destroy/i;
+// „delivered“ се хваща отделно по-долу; „shipment_in_delivery“ (в офиса / при куриера) НЕ е краен статус
+const PIGEON_FINAL = /cancel|redirect|untracked|return|refus|lost|destroy/i;
 function pigeonTrack(number: string, t: any): Track {
   const code = String(t.status_code || "");
   const events: Event[] = (t.tracking || []).map((e: any) => ({

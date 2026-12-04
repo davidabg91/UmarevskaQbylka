@@ -530,3 +530,6 @@ select cron.schedule('shipments-track', '20 6,10,14,18 * * *', $job$
     timeout_milliseconds := 60000
   );
 $job$);
+
+-- кога собственикът е звъннал на клиента, че пратката го чака в офис (напомнянето в „Пратки“ се скрива)
+alter table public.orders add column if not exists office_called_at timestamptz;
