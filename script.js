@@ -322,6 +322,15 @@ const imgFb = u => localImg(u) ? ' data-fb="' + String(u).replace(/&/g, '&amp;')
     return a.length || more ? `<p class="variety__legal">${a.map(esc).join(' · ')}${a.length && more ? ' · ' : ''}${more}</p>` : '';
   }
   const promoBadge = p => promoOf(p) ? `<span class="variety__promo">${esc(p.promo_label || '−' + fmtNum(promoOf(p)) + '%')}</span>` : '';
+  /* средната оценка от одобрените отзиви — като в големите магазини; без отзиви не се показва нищо.
+     Линкът води към отзивите на продукта (um-products.js го насочва към готовата страница). */
+  const rates = new Map();
+  function ratingHtml(p) {
+    const r = rates.get(String(p.id)); if (!r || !r.n) return '';
+    const avg = r.sum / r.n, one = (Math.round(avg * 10) / 10).toFixed(1).replace('.', ',');
+    return `<a class="variety__rating" data-rlink href="produkt.html?id=${encodeURIComponent(p.id)}#otzivi" aria-label="Оценка ${one} от 5 — ${r.n === 1 ? '1 отзив' : r.n + ' отзива'}">`
+      + `<span class="vr-stars" style="--v:${Math.round(avg * 10) / 10}" aria-hidden="true"></span><b>${one}</b><span>(${r.n === 1 ? '1 отзив' : r.n + ' отзива'})</span></a>`;
+  }
 
   function card(p) {
     if (p.featured) {
@@ -334,7 +343,7 @@ const imgFb = u => localImg(u) ? ' data-fb="' + String(u).replace(/&/g, '&amp;')
           ${promoBadge(p)}
         </div>
         <div class="variety__content">
-          <div class="variety__header-group">${p.badge ? `<span class="variety__badge">${esc(p.badge)}</span>` : ''}<h3>${esc(p.name)}</h3></div>
+          <div class="variety__header-group">${p.badge ? `<span class="variety__badge">${esc(p.badge)}</span>` : ''}<h3>${esc(p.name)}</h3>${ratingHtml(p)}</div>
           <p class="variety__lead">${esc(p.lead || p.description || '')}</p>
           <div class="variety__bullets">${bullets.map((b, i) => `<div class="bullet-item"><span class="bullet-icon"><svg class="ico"><use href="#i-${ICONS.includes(b.icon) ? b.icon : ICONS[i % 3]}"/></svg></span><div class="bullet-text"><strong>${esc(b.title)}</strong><p>${esc(b.text)}</p></div></div>`).join('')}</div>
           ${legal(p)}
@@ -349,6 +358,7 @@ const imgFb = u => localImg(u) ? ' data-fb="' + String(u).replace(/&/g, '&amp;')
       <div class="variety__top"><img src="${esc(imgSrc(p.image_url))}"${imgFb(p.image_url)} alt="${esc(p.name)}" loading="lazy" /></div>
       ${promoBadge(p)}
       <h3>${esc(p.name)}</h3>
+      ${ratingHtml(p)}
       <p>${esc(p.description || '')}</p>
       ${legal(p)}
       ${p.tag ? `<span class="variety__tag">${esc(p.tag)}</span>` : ''}
@@ -444,9 +454,16 @@ const imgFb = u => localImg(u) ? ' data-fb="' + String(u).replace(/&/g, '&amp;')
   Promise.all([
     grid ? D.publicSelect('products', { filters: [['active', 'eq', 'true']], order: 'sort.asc' }) : Promise.resolve(null),
     subGrid ? D.publicSelect('plans', { filters: [['active', 'eq', 'true']], order: 'sort.asc' }) : Promise.resolve(null),
-    grid ? D.publicSelect('site_settings', { filters: [['key', 'eq', 'promo_banner']], order: 'key.asc' }).catch(() => []) : Promise.resolve([])
+    grid ? D.publicSelect('site_settings', { filters: [['key', 'eq', 'promo_banner']], order: 'key.asc' }).catch(() => []) : Promise.resolve([]),
+    /* в базата правилата показват само одобрените отзиви; в демо режима филтърът е тук */
+    grid ? D.publicSelect('reviews', { columns: 'product_id,rating', filters: D.mode === 'demo' ? [['status', 'eq', 'approved']] : [], order: 'created_at.desc', all: true }).catch(() => []) : Promise.resolve([])
   ]).then(r => {
     const products = r[0], plans = r[1], banner = r[2] && r[2][0] && r[2][0].value;
+    rates.clear();
+    (r[3] || []).forEach(x => {
+      const k = String(x.product_id), v = +x.rating; if (!(v >= 1 && v <= 5)) return;
+      const a = rates.get(k) || { n: 0, sum: 0 }; a.n++; a.sum += v; rates.set(k, a);
+    });
     if (grid && products && products.length) {
       byId.clear(); products.forEach(p => byId.set(String(p.id), p));
       grid.innerHTML = products.map(card).join('');

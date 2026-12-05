@@ -203,6 +203,7 @@
         if (!a) { a = document.createElement('a'); while (h.firstChild) a.appendChild(h.firstChild); h.appendChild(a); }
         a.href = url;
         card.querySelectorAll('a[data-plink]').forEach(function (l) { l.href = url + '#info'; });
+        card.querySelectorAll('a[data-rlink]').forEach(function (l) { l.href = url + '#otzivi'; });
       });
     };
     link();
