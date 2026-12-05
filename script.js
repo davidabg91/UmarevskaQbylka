@@ -52,17 +52,30 @@ const clamp01 = v => Math.min(1, Math.max(0, v));
   });
 })();
 
-/* ---------- PRELOADER ---------- */
+/* ---------- PRELOADER ----------
+   Входната анимация (ябълката, после hero) тръгва чак когато всичко нужно за нея е готово: шрифтовете, логото,
+   видеото (заредено достатъчно, за да върви без спиране, и вече показва кадри), самата страница и магазинът
+   от базата — и браузърът е „спокоен“ (няколко поредни гладки кадъра). Иначе зареждането се вклинява
+   в анимацията и тя насича. Таван (CAP, от отварянето на страницата): при много бавна връзка сайтът
+   все пак се отваря. Друг код добавя свое чакане с window.umBootWait(promise), а тежка работа, дошла
+   по време на анимацията, отлага с umAfterIntro(fn). */
+const bootWaits = [];
+window.umBootWait = p => { bootWaits.push(Promise.resolve(p).catch(() => {})); };
+let introBusyUntil = 0;
+const umAfterIntro = fn => { const w = introBusyUntil - performance.now(); if (w > 0) setTimeout(fn, w); else fn(); };
 (function() {
   const preloader = document.getElementById('preloader');
   const heroVideo = document.querySelector('.hero__video');
   let loaded = false;
   /* идваме от друга страница на сайта (класът се слага в <head>) → вместо ябълката се вдига завесата с логото */
   const INNER = root.classList.contains('inner');
+  const CAP = heroVideo ? (INNER ? 4000 : 9000) : 3500;
 
   function removePreloader() {
     if (loaded) return;
     loaded = true;
+    /* ябълката (2,05 с) + входът на hero; през това време не се рисува нищо тежко */
+    introBusyUntil = performance.now() + (FX ? (INNER ? 1600 : 3900) : 0);
     document.dispatchEvent(new Event('preloaderDone'));
     if (preloader) {
       preloader.classList.add('fade-out');
@@ -75,24 +88,46 @@ const clamp01 = v => Math.min(1, Math.max(0, v));
     setTimeout(() => root.classList.add('ready'), FX ? (INNER ? 380 : 1050) : 100);
   }
 
-  if (heroVideo) {
-    if (heroVideo.readyState >= 3) {
-      setTimeout(removePreloader, 250);
-    } else {
-      heroVideo.addEventListener('canplay', removePreloader);
-      heroVideo.addEventListener('canplaythrough', removePreloader);
-      heroVideo.addEventListener('playing', removePreloader);
-    }
-    // Safety fallback: if video is slow or fails, clear preloader after 4.5s
-    setTimeout(removePreloader, 4500);
-  } else {
-    if (document.readyState === 'complete') {
-      removePreloader();
-    } else {
-      window.addEventListener('load', removePreloader);
-    }
-    setTimeout(removePreloader, 1500);
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const once = (el, evs) => new Promise(r => evs.forEach(ev => el.addEventListener(ev, r, { once: true })));
+  const pageLoaded = () => document.readyState === 'complete' ? Promise.resolve() : once(window, ['load']);
+  function fontsReady() {
+    const f = document.fonts; if (!f) return Promise.resolve();
+    return Promise.all([f.load('800 1em "Playfair Display"', 'УМАРЕВСКА ЯБЪЛКА'), f.load('600 1em "Manrope"', 'Традиция')]
+      .map(p => p.catch(() => {}))).then(() => f.ready);
   }
+  function imgReady(img) {
+    if (!img) return Promise.resolve();
+    return (img.complete ? Promise.resolve() : once(img, ['load', 'error'])).then(() => img.decode && img.decode().catch(() => {}));
+  }
+  function videoReady(v) {
+    if (!v) return Promise.resolve();
+    return (v.readyState >= 4 ? Promise.resolve() : once(v, ['canplaythrough', 'error'])).then(() => new Promise(r => {
+      if (v.error) return r();
+      if (v.paused) { const pp = v.play(); if (pp && pp.catch) pp.catch(() => {}); }
+      if (v.requestVideoFrameCallback) { let n = 0; const f = () => (++n >= 3 ? r() : v.requestVideoFrameCallback(f)); v.requestVideoFrameCallback(f); }
+      else if (!v.paused && v.currentTime > 0) r(); else once(v, ['playing', 'timeupdate']).then(r);
+      setTimeout(r, 1500);   /* напр. режим за пестене на батерия спира автоматичното пускане */
+    }));
+  }
+  /* поредица гладки кадъра = браузърът не е зает с нищо друго; в скрит раздел чака, докато се покаже */
+  function calm() {
+    return new Promise(r => {
+      let last = 0, good = 0, start = 0;
+      const tick = now => {
+        if (!start) start = now; else good = now - last < 24 ? good + 1 : 0;
+        last = now;
+        if (good >= 6 || now - start > 1500) r(); else requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+  }
+  function go() {
+    const ready = Promise.all([fontsReady(), imgReady(preloader && preloader.querySelector('img')), videoReady(heroVideo), pageLoaded()].concat(bootWaits));
+    Promise.race([ready, wait(Math.max(0, CAP - performance.now()))]).then(calm).then(removePreloader);
+  }
+  /* при DOMContentLoaded всички скриптове на страницата вече са добавили своите чакания */
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else setTimeout(go, 0);
 })();
 
 /* ---------- NAV ---------- */
@@ -451,13 +486,16 @@ const imgFb = u => localImg(u) ? ' data-fb="' + String(u).replace(/&/g, '&amp;')
     openCart();
   });
 
-  Promise.all([
+  /* началният екран чака магазина (до тавана си), за да не се прерисува по време на входната анимация;
+     ако базата закъснее повече, картите се сменят чак след анимацията */
+  window.umBootWait(Promise.all([
     grid ? D.publicSelect('products', { filters: [['active', 'eq', 'true']], order: 'sort.asc' }) : Promise.resolve(null),
     subGrid ? D.publicSelect('plans', { filters: [['active', 'eq', 'true']], order: 'sort.asc' }) : Promise.resolve(null),
     grid ? D.publicSelect('site_settings', { filters: [['key', 'eq', 'promo_banner']], order: 'key.asc' }).catch(() => []) : Promise.resolve([]),
     /* в базата правилата показват само одобрените отзиви; в демо режима филтърът е тук */
     grid ? D.publicSelect('reviews', { columns: 'product_id,rating', filters: D.mode === 'demo' ? [['status', 'eq', 'approved']] : [], order: 'created_at.desc', all: true }).catch(() => []) : Promise.resolve([])
-  ]).then(r => {
+  ]).then(r => new Promise(done => umAfterIntro(() => { try { render(r); } finally { done(); } }))).catch(() => {}));   /* базата не отговаря → остава вграденото съдържание */
+  function render(r) {
     const products = r[0], plans = r[1], banner = r[2] && r[2][0] && r[2][0].value;
     rates.clear();
     (r[3] || []).forEach(x => {
@@ -479,7 +517,7 @@ const imgFb = u => localImg(u) ? ' data-fb="' + String(u).replace(/&/g, '&amp;')
       b.textContent = banner.text;
       filters.parentNode.insertBefore(b, filters);
     }
-  }).catch(() => {});   /* базата не отговаря → остава вграденото съдържание */
+  }
 })();
 
 /* ===================== CART ===================== */
