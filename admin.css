@@ -279,6 +279,9 @@ details.tableview table{margin-top:.6rem}
 .accbox{font-size:.88rem;line-height:1.45;background:var(--cream-2);border-radius:12px;padding:.7rem .9rem;overflow-wrap:anywhere}
 .shipmini{display:block;margin-top:.3rem;font-size:.76rem;color:var(--muted);font-weight:600}
 td.num .shipmini{text-align:right}
+.mailmarks{display:flex;flex-wrap:wrap;gap:.25rem;margin-top:.35rem}
+.mailmark{display:inline-block;font-size:.7rem;font-weight:700;line-height:1.2;padding:.18rem .5rem;border-radius:999px;background:#e7f1ec;color:var(--green);white-space:nowrap;cursor:default}
+.mailmark--rv{background:#fbf1d6;color:#8a6410}
 .ships .demo-note,.lb .demo-note{margin:0}
 @media(max-width:600px){.fields3{grid-template-columns:1fr 1fr}}
 @media(max-width:900px){

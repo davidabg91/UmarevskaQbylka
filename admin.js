@@ -367,9 +367,15 @@
     }
     return `<div class="tablewrap"><table><thead><tr><th>Номер</th><th>Дата</th><th>Клиент</th><th>Продукти</th><th class="num">Сума</th><th>Статус</th></tr></thead><tbody>` +
       rows.map(o => `<tr class="rowlink" data-order="${esc(o.id)}" tabindex="0"><td class="mono">${esc(o.code)}</td><td>${esc(fmtDT(o.created_at))}</td>
-        <td>${esc(o.customer_name)}<small>${esc(o.phone)}</small></td>
+        <td>${esc(o.customer_name)}<small>${esc(o.phone)}</small>${mailMarks(o)}</td>
         <td>${(o.items || []).map(i => esc(i.name) + ' × ' + esc(i.qty)).join('<br>')}<small>${esc(deliveryText(o))}</small></td>
         <td class="num">${money(o.total)}</td><td>${badge(ORDER_ST, o.status)}${shipMini(o)}</td></tr>`).join('') + '</tbody></table></div>';
+  }
+  /* знак за изпратените до клиента имейли: потвърждение на поръчката и покана за отзив */
+  const MAILS = [['emailed_at', '✉ Потвърждение', 'Изпратен имейл с потвърждение на поръчката'], ['review_invited_at', '★ Покана за отзив', 'Изпратен имейл с покана за отзив']];
+  function mailMarks(o) {
+    const m = MAILS.filter(x => o[x[0]]);
+    return m.length ? '<span class="mailmarks">' + m.map(x => `<span class="mailmark${x[0] === 'review_invited_at' ? ' mailmark--rv' : ''}" title="${esc(x[2] + ' — ' + fmtDT(o[x[0]]))}">${x[1]}</span>`).join('') + '</span>' : '';
   }
   const orderTabs = () => `<div class="otabs" role="tablist">${[['list', 'Списък'], ['stats', 'Статистика']].map(t =>
     `<button role="tab" aria-selected="${S.orderTab === t[0]}" class="${S.orderTab === t[0] ? 'active' : ''}" data-otab="${t[0]}">${t[1]}</button>`).join('')}</div>`;
@@ -955,7 +961,8 @@
         ${o.delivery === 'office' ? `<dt>Офис</dt><dd>${esc(o.office_name || '—')}${o.office_code ? ' <span class="note">(код ' + esc(o.office_code) + ')</span>' : ''}</dd>` : ''}
         ${o.delivery === 'address' ? `<dt>Адрес</dt><dd>${esc([o.city, o.address].filter(Boolean).join(', ') || '—')}</dd>` : ''}
         ${o.weight_kg ? `<dt>Тегло</dt><dd>${esc(String(o.weight_kg).replace('.', ','))} кг</dd>` : ''}
-        <dt>Доставка</dt><dd>${esc(shipText(o))}</dd>${o.note ? `<dt>Бележка</dt><dd>${esc(o.note)}</dd>` : ''}</dl>
+        <dt>Доставка</dt><dd>${esc(shipText(o))}</dd>${o.note ? `<dt>Бележка</dt><dd>${esc(o.note)}</dd>` : ''}
+        ${o.email ? `<dt>Имейли</dt><dd>${MAILS.map(x => o[x[0]] ? esc(x[2].replace('Изпратен имейл с п', 'П')) + ' — ' + esc(fmtDT(o[x[0]])) : '').filter(Boolean).join('<br>') || '<span class="note">Още не са изпращани</span>'}</dd>` : ''}</dl>
       ${contactBtns(o.phone, o.email)}
       <ul class="items">${(o.items || []).map(i => `<li><span>${esc(i.name)}<small>${esc(i.meta || '')} × ${esc(i.qty)}</small></span><b>${money((+i.price || 0) * (+i.qty || 1))}</b></li>`).join('')}
         <li><span>Стоки</span><b>${money(o.total)}</b></li>
