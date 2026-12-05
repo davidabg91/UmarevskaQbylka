@@ -543,7 +543,17 @@ alter table public.orders add column if not exists office_called_at timestamptz;
 alter table public.orders
   add column if not exists done_at           timestamptz,                -- кога поръчката е станала „Завършена“ (за поканата за отзив)
   add column if not exists review_token      text unique check (char_length(review_token) <= 64),   -- личен линк за отзив
-  add column if not exists review_invited_at timestamptz;                -- кога е изпратен имейлът с поканата
+  add column if not exists review_invited_at timestamptz,                -- кога е изпратен имейлът с поканата
+  add column if not exists review_shared_at  timestamptz,                -- кога собственикът е копирал съобщението за отзив (за ръчно пращане)
+  add column if not exists review_shared_via text check (review_shared_via in ('copy', 'sms', 'viber'));
+
+-- поръчките от сайта не могат да идват с попълнени служебни полета
+drop policy if exists "public insert orders" on public.orders;
+create policy "public insert orders" on public.orders
+  for insert to anon, authenticated
+  with check (status = 'new' and admin_note is null and notified_at is null and emailed_at is null
+    and done_at is null and review_token is null and review_invited_at is null
+    and review_shared_at is null and review_shared_via is null);
 
 create or replace function public.um_order_done_at()
 returns trigger language plpgsql set search_path = public as $$

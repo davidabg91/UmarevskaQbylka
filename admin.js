@@ -371,12 +371,41 @@
         <td>${(o.items || []).map(i => esc(i.name) + ' × ' + esc(i.qty)).join('<br>')}<small>${esc(deliveryText(o))}</small></td>
         <td class="num">${money(o.total)}</td><td>${badge(ORDER_ST, o.status)}${shipMini(o)}</td></tr>`).join('') + '</tbody></table></div>';
   }
-  /* знак за изпратените до клиента имейли: потвърждение на поръчката и покана за отзив */
-  const MAILS = [['emailed_at', '✉ Потвърждение', 'Изпратен имейл с потвърждение на поръчката'], ['review_invited_at', '★ Покана за отзив', 'Изпратен имейл с покана за отзив']];
-  function mailMarks(o) {
-    const m = MAILS.filter(x => o[x[0]]);
-    return m.length ? '<span class="mailmarks">' + m.map(x => `<span class="mailmark${x[0] === 'review_invited_at' ? ' mailmark--rv' : ''}" title="${esc(x[2] + ' — ' + fmtDT(o[x[0]]))}">${x[1]}</span>`).join('') + '</span>' : '';
+  /* какво е пратено на клиента: имейл с потвърждение, имейл с покана за отзив,
+     и съобщение за отзив, копирано от панела или отворено в Viber/SMS (пратено ръчно) */
+  const SHARED_VIA = { copy: 'копирано', sms: 'SMS', viber: 'Viber' };
+  function sentList(o) {
+    const out = [];
+    if (o.emailed_at) out.push({ at: o.emailed_at, cls: '', label: '✉ Потвърждение', text: 'Имейл с потвърждение на поръчката' });
+    if (o.review_invited_at) out.push({ at: o.review_invited_at, cls: ' mailmark--rv', label: '★ Покана за отзив', text: 'Имейл с покана за отзив' });
+    if (o.review_shared_at) {
+      const v = o.review_shared_via || 'copy';
+      out.push({ at: o.review_shared_at, cls: ' mailmark--hand', label: '✆ Отзив: ' + (SHARED_VIA[v] || v),
+        text: 'Съобщение за отзив — ' + (v === 'copy' ? 'копирано' : 'отворено в ' + (SHARED_VIA[v] || v)) + ', вероятно е пратено ръчно' });
+    }
+    return out;
   }
+  const sentText = o => sentList(o).map(x => esc(x.text) + ' — ' + esc(fmtDT(x.at))).join('<br>') || '<span class="note">Още нищо</span>';
+  function mailMarks(o) {
+    const m = sentList(o);
+    return m.length ? '<span class="mailmarks">' + m.map(x => `<span class="mailmark${x.cls}" title="${esc(x.text + ' — ' + fmtDT(x.at))}">${x.label}</span>`).join('') + '</span>' : '';
+  }
+  /* отбелязва в поръчката, че съобщението за отзив е копирано / отворено в Viber или SMS */
+  function markShared(id, via, msg) {
+    if (!id) return;
+    const patch = { review_shared_at: new Date().toISOString(), review_shared_via: via };
+    guard(D.update('orders', id, patch)).then(() => {
+      patchLocal(S.orders, id, patch);
+      const o = S.orders.find(x => x.id === id), n = $('#rvShared'), d = $('#oSent');
+      if (n) n.innerHTML = sharedNote(o);
+      if (d) d.innerHTML = sentText(o);
+      const y = window.scrollY; renderQuiet(); window.scrollTo(0, y);
+      if (msg) toast(msg);
+    }).catch(() => {});
+  }
+  const sharedNote = o => o && o.review_shared_at
+    ? '✓ Отбелязано: съобщението е ' + (o.review_shared_via === 'copy' || !o.review_shared_via ? 'копирано' : 'отворено в ' + SHARED_VIA[o.review_shared_via]) + ' на ' + esc(fmtDT(o.review_shared_at)) + ' — вероятно е пратено на клиента.'
+    : '';
   const orderTabs = () => `<div class="otabs" role="tablist">${[['list', 'Списък'], ['stats', 'Статистика']].map(t =>
     `<button role="tab" aria-selected="${S.orderTab === t[0]}" class="${S.orderTab === t[0] ? 'active' : ''}" data-otab="${t[0]}">${t[1]}</button>`).join('')}</div>`;
   function viewOrders() {
@@ -481,7 +510,8 @@
     return `<div class="card ostat-bar">
         <div class="chips">${OPER.map(p => `<button class="chip${S.ostat.preset === p[0] ? ' active' : ''}" data-oper="${p[0]}">${p[1]}</button>`).join('')}</div>
         <div class="dates"><label>От<input type="date" id="osFrom" value="${dayKey(from)}" max="${dayKey(today0())}" /></label>
-          <label>До<input type="date" id="osTo" value="${dayKey(to)}" max="${dayKey(today0())}" /></label></div>
+          <label>До<input type="date" id="osTo" value="${dayKey(to)}" max="${dayKey(today0())}" /></label>
+          <button class="btn btn--ghost btn--sm" data-xlsx title="Статистиката и поръчките за избрания период в Excel">Свали в Excel</button></div>
         <p class="note">Период: <b>${esc(label)}</b> · отказаните поръчки не се броят${r.cancelled ? ` (${num(r.cancelled)} в периода)` : ''}.${vs}</p>
       </div>
       <div class="tiles">
@@ -507,6 +537,106 @@
       ${prods.length ? `<div class="card"><div class="card__head"><h2>Всички продукти</h2><small>${esc(label)}</small></div><div class="tablewrap"><table><thead><tr><th>Продукт</th><th class="num">Поръчки</th><th class="num">Килограми</th><th class="num">Бройки</th><th class="num">Оборот</th></tr></thead><tbody>` +
         prods.map(p => `<tr><td>${esc(p.name)}</td><td class="num">${num(p.orders.size)}</td><td class="num">${p.kg ? kgText(p.kg) : '—'}</td><td class="num">${p.pcs ? num(p.pcs) : '—'}</td><td class="num">${money(p.revenue)}</td></tr>`).join('') +
         `</tbody><tfoot><tr><th>Общо</th><th class="num">${num(n)}</th><th class="num">${kgText(r.kg)}</th><th class="num">${num(r.pcs)}</th><th class="num">${money(prods.reduce((a, p) => a + p.revenue, 0))}</th></tr></tfoot></table></div></div>` : ''}`;
+  }
+
+  /* --- статистиката за избрания период като Excel файл (няколко листа) --- */
+  function statsXlsx() {
+    if (!window.UMXlsx) return toast('Файлът не можа да се създаде — презаредете страницата');
+    const { from, to } = ostatRange();
+    const days = Math.round((to - from) / 86400000) + 1;
+    const list = ordersBetween(from, to), r = orderSums(list);
+    const pr = prevRange(from, to, days), prev = pr ? orderSums(ordersBetween(pr.from, pr.to)) : null;
+    const n = r.ok.length, r2 = v => Math.round((+v || 0) * 100) / 100;
+    const dmy = d => pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + '.' + d.getFullYear();
+    const label = from.getTime() === to.getTime() ? dmy(from) : dmy(from) + ' – ' + dmy(to);
+    const H = a => a.map(v => ({ v, s: 'h' }));
+    const orderKg = o => (o.items || []).reduce((a, i) => a + itemKg(i) * (+i.qty || 0), 0);
+    const orderPcs = o => (o.items || []).reduce((a, i) => a + (itemKg(i) ? 0 : (+i.qty || 0)), 0);
+    const CNAME = Object.assign({}, COURIER, { pickup: 'Вземане от обект', other: 'Друг' });
+
+    /* Обобщение */
+    const kpi = (name, now, before, s) => {
+      const ch = prev && before ? (now - before) / before : null;
+      return [name, { v: now, s }].concat(prev ? [{ v: before, s }, ch == null ? '—' : { v: ch, s: 'pct' }] : []);
+    };
+    const pAvg = prev && prev.ok.length ? prev.revenue / prev.ok.length : 0;
+    const sum = [[{ v: 'Статистика на поръчките — Умаревска Ябълка', s: 'title' }], ['Период', label],
+      ['Изтеглено на', fmtDT(new Date().toISOString())], [],
+      H(['Показател', 'Този период'].concat(prev ? ['Предходен период', 'Промяна'] : [])),
+      kpi('Оборот (продукти, без доставката)', r2(r.revenue), prev && r2(prev.revenue), 'eur'),
+      kpi('Поръчки', n, prev && prev.ok.length, 'int'),
+      kpi('Средна поръчка', r2(n ? r.revenue / n : 0), r2(pAvg), 'eur'),
+      kpi('Поръчки на ден', n / days, prev && prev.ok.length / days, 'dec'),
+      kpi('Продадени ябълки', r.kg, prev && prev.kg, 'kg'),
+      kpi('Ябълки на поръчка', n ? r.kg / n : 0, prev && prev.ok.length ? prev.kg / prev.ok.length : 0, 'kg'),
+      kpi('Продукти на бройка (сок, оцет и др.)', r.pcs, prev && prev.pcs, 'int'),
+      kpi('Отказани поръчки', r.cancelled, prev && prev.cancelled, 'int'),
+      [], [{ v: 'Отказаните поръчки не се броят в оборота и продажбите.' + (pr ? ' Предходният период е ' + dmy(pr.from) + ' – ' + dmy(pr.to) + ' (сравнение ' + pr.text + ').' : ''), s: 'note' }]];
+
+    /* По дни или по месеци */
+    const byMonth = days > 92, buckets = {}, order = [];
+    const keyOf = d => byMonth ? d.getFullYear() + '-' + pad(d.getMonth() + 1) : dayKey(d);
+    if (byMonth) for (let d = new Date(from.getFullYear(), from.getMonth(), 1); d <= to; d.setMonth(d.getMonth() + 1)) order.push(keyOf(d));
+    else for (let d = new Date(from); d <= to; d.setDate(d.getDate() + 1)) order.push(keyOf(d));
+    order.forEach(k => { buckets[k] = { n: 0, rev: 0, kg: 0, pcs: 0, off: 0 }; });
+    list.forEach(o => {
+      const b = buckets[keyOf(new Date(o.created_at))]; if (!b) return;
+      if (o.status === 'cancelled') { b.off++; return; }
+      b.n++; b.rev += +o.total || 0; b.kg += orderKg(o); b.pcs += orderPcs(o);
+    });
+    const per = [H([byMonth ? 'Месец' : 'Дата'].concat(byMonth ? [] : ['Ден']).concat(['Поръчки', 'Оборот', 'Ябълки', 'Бройки', 'Отказани']))]
+      .concat(order.map(k => {
+        const b = buckets[k], d = byMonth ? new Date(+k.slice(0, 4), +k.slice(5) - 1, 1) : parseDay(k);
+        const name = byMonth ? d.toLocaleDateString('bg-BG', { month: 'long', year: 'numeric' }) : dmy(d);
+        return [name].concat(byMonth ? [] : [d.toLocaleDateString('bg-BG', { weekday: 'long' })])
+          .concat([{ v: b.n, s: 'int' }, { v: r2(b.rev), s: 'eur' }, { v: b.kg, s: 'kg' }, { v: b.pcs, s: 'int' }, { v: b.off, s: 'int' }]);
+      }))
+      .concat([[{ v: 'Общо', s: 'b' }].concat(byMonth ? [] : ['']).concat([{ v: n, s: 'intB' }, { v: r2(r.revenue), s: 'eurB' }, { v: r.kg, s: 'kgB' }, { v: r.pcs, s: 'intB' }, { v: r.cancelled, s: 'intB' }])]);
+
+    /* Продукти */
+    const prods = Object.keys(r.products).map(k => Object.assign({ name: k }, r.products[k])).sort((a, b) => b.revenue - a.revenue);
+    const pTotal = prods.reduce((a, p) => a + p.revenue, 0);
+    const prodRows = [H(['Продукт', 'Поръчки', 'Килограми', 'Бройки', 'Оборот', 'Дял от оборота'])]
+      .concat(prods.map(p => [p.name, { v: p.orders.size, s: 'int' }, p.kg ? { v: p.kg, s: 'kg' } : '—', p.pcs ? { v: p.pcs, s: 'int' } : '—',
+        { v: r2(p.revenue), s: 'eur' }, { v: pTotal ? p.revenue / pTotal : 0, s: 'pct' }]))
+      .concat([[{ v: 'Общо', s: 'b' }, { v: n, s: 'intB' }, { v: r.kg, s: 'kgB' }, { v: r.pcs, s: 'intB' }, { v: r2(pTotal), s: 'eurB' }, { v: pTotal ? 1 : 0, s: 'pctB' }]]);
+
+    /* Куриери */
+    const cour = Object.keys(r.couriers).map(k => Object.assign({ k }, r.couriers[k])).sort((a, b) => b.n - a.n);
+    const courRows = [H(['Куриер / начин', 'Поръчки', 'Дял', 'До офис', 'До адрес', 'Оборот', 'Средна цена на доставката'])]
+      .concat(cour.map(c => [CNAME[c.k] || c.k, { v: c.n, s: 'int' }, { v: n ? c.n / n : 0, s: 'pct' },
+        c.k === 'pickup' ? '—' : { v: c.office, s: 'int' }, c.k === 'pickup' ? '—' : { v: c.address, s: 'int' },
+        { v: r2(c.revenue), s: 'eur' }, c.shipN ? { v: r2(c.ship / c.shipN), s: 'eur' } : '—']));
+
+    /* Разфасовки */
+    const packs = top(r.packs, 999);
+    const packRows = [H(['Опаковка', 'Продадени опаковки', 'Килограми'])]
+      .concat(packs.map(p => [p.k, { v: p.v, s: 'int' }, { v: parseFloat(p.k) * p.v, s: 'kg' }]))
+      .concat(packs.length ? [[{ v: 'Общо', s: 'b' }, { v: packs.reduce((a, p) => a + p.v, 0), s: 'intB' }, { v: r.kg, s: 'kgB' }]] : []);
+
+    /* Поръчките в периода */
+    const ordRows = [H(['Номер', 'Дата', 'Статус', 'Клиент', 'Телефон', 'Имейл', 'Получаване', 'Адрес / офис / обект', 'Продукти', 'Ябълки', 'Бройки', 'Стоки', 'Доставка', 'Бележка'])]
+      .concat(list.slice().sort((a, b) => (a.created_at < b.created_at ? -1 : 1)).map(o => [o.code, fmtDT(o.created_at), (ORDER_ST[o.status] || [o.status])[0],
+        o.customer_name, o.phone, o.email, deliveryText(o),
+        o.delivery === 'pickup' ? o.pickup_place : o.delivery === 'office' ? o.office_name : [o.city, o.address].filter(Boolean).join(', '),
+        (o.items || []).map(i => i.name + (i.meta ? ' (' + i.meta + ')' : '') + ' × ' + i.qty).join('; '),
+        orderKg(o) ? { v: orderKg(o), s: 'kg' } : '', orderPcs(o) ? { v: orderPcs(o), s: 'int' } : '',
+        { v: r2(o.total), s: 'eur' }, o.delivery_price == null ? '' : { v: r2(o.delivery_price), s: 'eur' }, o.note]));
+
+    const b = UMXlsx.blob([
+      { name: 'Обобщение', cols: [40, 18, 18, 12], rows: sum },
+      { name: byMonth ? 'По месеци' : 'По дни', cols: byMonth ? [20, 11, 14, 13, 11, 11] : [13, 14, 11, 14, 13, 11, 11], rows: per, freeze: 1 },
+      { name: 'Продукти', cols: [34, 11, 13, 11, 14, 15], rows: prodRows, freeze: 1 },
+      { name: 'Куриери', cols: [22, 11, 9, 10, 10, 14, 16], rows: courRows, freeze: 1 },
+      { name: 'Разфасовки', cols: [14, 20, 13], rows: packRows, freeze: 1 },
+      { name: 'Поръчки', cols: [12, 17, 12, 24, 15, 26, 26, 34, 50, 11, 9, 11, 11, 30], rows: ordRows, freeze: 1, filter: 1 }
+    ]);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(b);
+    a.download = 'statistika-' + (from.getTime() === to.getTime() ? dayKey(from) : dayKey(from) + '_' + dayKey(to)) + '.xlsx';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    toast('Изтеглен е Excel файл за ' + label);
   }
 
   function viewOrderList() {
@@ -631,11 +761,12 @@
       if (!links.length) { box.innerHTML = '<p class="note">Продуктите от тази поръчка вече не се продават — няма за какво да се остави отзив.</p>'; return; }
       const first = String(o.customer_name || '').trim().split(/\s+/)[0];
       const text = 'Здравейте' + (first ? ', ' + first : '') + '! Благодарим за поръчката от Умаревска Ябълка. Ще се радваме на кратък отзив: ' + links.map(l => l.url).join(' ');
-      S.revText = text;
+      S.revText = text; S.revOrder = id;
       box.innerHTML = `<ul class="items">${links.map(l => `<li><span>${esc(l.name)}<small>${esc(l.url)}</small></span></li>`).join('')}</ul>
         <div class="actions"><button class="btn btn--ghost btn--sm" data-rvcopy>Копирай съобщението</button>
-          ${o.phone ? `<a class="btn btn--ghost btn--sm" href="sms:${esc(digits(o.phone))}?body=${encodeURIComponent(text)}">SMS</a>
-          <a class="btn btn--ghost btn--sm" href="viber://forward?text=${encodeURIComponent(text)}">Viber</a>` : ''}</div>
+          ${o.phone ? `<a class="btn btn--ghost btn--sm" data-rvsent="sms" href="sms:${esc(digits(o.phone))}?body=${encodeURIComponent(text)}">SMS</a>
+          <a class="btn btn--ghost btn--sm" data-rvsent="viber" href="viber://forward?text=${encodeURIComponent(text)}">Viber</a>` : ''}</div>
+        <p class="note" id="rvShared">${sharedNote(o)}</p>
         <p class="note">Линкът е личен за тази поръчка — с него клиентът оставя отзив без да въвежда телефон.</p>`;
     }).catch(() => { box.innerHTML = '<p class="note">Линкът не се зареди. Опитайте пак.</p>'; }).finally(() => { btn.disabled = false; });
   }
@@ -962,7 +1093,7 @@
         ${o.delivery === 'address' ? `<dt>Адрес</dt><dd>${esc([o.city, o.address].filter(Boolean).join(', ') || '—')}</dd>` : ''}
         ${o.weight_kg ? `<dt>Тегло</dt><dd>${esc(String(o.weight_kg).replace('.', ','))} кг</dd>` : ''}
         <dt>Доставка</dt><dd>${esc(shipText(o))}</dd>${o.note ? `<dt>Бележка</dt><dd>${esc(o.note)}</dd>` : ''}
-        ${o.email ? `<dt>Имейли</dt><dd>${MAILS.map(x => o[x[0]] ? esc(x[2].replace('Изпратен имейл с п', 'П')) + ' — ' + esc(fmtDT(o[x[0]])) : '').filter(Boolean).join('<br>') || '<span class="note">Още не са изпращани</span>'}</dd>` : ''}</dl>
+        <dt>Пратено</dt><dd id="oSent">${sentText(o)}</dd></dl>
       ${contactBtns(o.phone, o.email)}
       <ul class="items">${(o.items || []).map(i => `<li><span>${esc(i.name)}<small>${esc(i.meta || '')} × ${esc(i.qty)}</small></span><b>${money((+i.price || 0) * (+i.qty || 1))}</b></li>`).join('')}
         <li><span>Стоки</span><b>${money(o.total)}</b></li>
@@ -1552,7 +1683,7 @@
   function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
 
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-view],[data-go],[data-range],[data-order],[data-sub],[data-close-drawer],[data-ofilter],[data-csv],[data-ics],[data-cal],[data-deliver],[data-ostatus],[data-onote],[data-odel],[data-sstatus],[data-ssave],[data-sdel],[data-msgread],[data-msgdel],[data-push],[data-install],[data-product],[data-pnew],[data-psave],[data-pdel],[data-plan],[data-plnew],[data-plsave],[data-pldel],[data-bnsave],[data-otab],[data-oper],[data-ocalled],[data-rvf],[data-rvst],[data-rvreply],[data-rvdel],[data-rvlink],[data-rvcopy]');
+    const t = e.target.closest('[data-view],[data-go],[data-range],[data-order],[data-sub],[data-close-drawer],[data-ofilter],[data-csv],[data-xlsx],[data-ics],[data-cal],[data-deliver],[data-ostatus],[data-onote],[data-odel],[data-sstatus],[data-ssave],[data-sdel],[data-msgread],[data-msgdel],[data-push],[data-install],[data-product],[data-pnew],[data-psave],[data-pdel],[data-plan],[data-plnew],[data-plsave],[data-pldel],[data-bnsave],[data-otab],[data-oper],[data-ocalled],[data-rvf],[data-rvst],[data-rvreply],[data-rvdel],[data-rvlink],[data-rvcopy],[data-rvsent]');
     if (!t) return;
     const ds = t.dataset;
     if (ds.view || ds.go) { S.view = ds.view || ds.go; try { history.replaceState(null, '', '#' + S.view); } catch (err) {} render(); window.scrollTo(0, 0); }
@@ -1577,6 +1708,7 @@
     else if (ds.ocalled) { const at = new Date().toISOString(); guard(D.update('orders', ds.ocalled, { office_called_at: at })).then(() => { patchLocal(S.orders, ds.ocalled, { office_called_at: at }); render(); toast('Отбелязано — ще напомня пак след ' + OFFICE_WAIT_DAYS + ' дни, ако пратката още стои'); }); }
     else if (ds.oper) { S.ostat.preset = ds.oper; render(); }
     else if ('csv' in ds) csv();
+    else if ('xlsx' in ds) statsXlsx();
     else if ('ics' in ds) ics();
     else if (ds.cal) { S.calMonth = new Date(S.calMonth.getFullYear(), S.calMonth.getMonth() + (+ds.cal), 1); render(); }
     else if (ds.ostatus) guard(D.update('orders', ds.id, { status: ds.ostatus })).then(() => { patchLocal(S.orders, ds.id, { status: ds.ostatus }); render(); orderDrawer(ds.id); toast('Статусът е сменен'); });
@@ -1601,7 +1733,8 @@
     }
     else if (ds.rvdel) { if (confirm('Да изтрия ли този отзив завинаги? (Ако само не искате да се вижда, натиснете „Скрий“.)')) guard(D.remove('reviews', ds.rvdel)).then(() => { S.reviews = S.reviews.filter(r => r.id !== ds.rvdel); render(); toast('Отзивът е изтрит'); }); }
     else if (ds.rvlink) revLinks(ds.rvlink, t);
-    else if ('rvcopy' in ds) { (navigator.clipboard ? navigator.clipboard.writeText(S.revText || '') : Promise.reject()).then(() => toast('Съобщението е копирано'), () => toast('Копирането не успя — маркирайте линка ръчно')); }
+    else if ('rvcopy' in ds) { (navigator.clipboard ? navigator.clipboard.writeText(S.revText || '') : Promise.reject()).then(() => markShared(S.revOrder, 'copy', 'Съобщението е копирано — отбелязах го в поръчката'), () => toast('Копирането не успя — маркирайте линка ръчно')); }
+    else if (ds.rvsent) markShared(S.revOrder, ds.rvsent);   // връзката към Viber / SMS се отваря нормално
   });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') closeDrawer();
