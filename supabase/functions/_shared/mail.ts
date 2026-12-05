@@ -44,6 +44,21 @@ export function steps(list: string[]) {
       <div style="width:26px;height:26px;line-height:26px;border-radius:13px;background:${C.green};color:#ffffff;text-align:center;font-family:${SANS};font-size:13px;font-weight:bold">${i + 1}</div></td>
       <td valign="top" style="padding:3px 0 12px;font-family:${SANS};font-size:15px;line-height:1.55;color:${C.text}">${s}</td></tr>`).join("")}</table>`;
 }
+/* ваучер с код за отстъпка: голям процент, кодът в рамка (лесен за маркиране) и бутон към магазина */
+export function voucher(code: string, percent: number, href: string, label = "Пазарувайте с отстъпката") {
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:6px 0 22px"><tr>
+    <td align="center" bgcolor="#fbf4e4" style="background:#fbf4e4;border:2px dashed ${C.red};border-radius:18px;padding:24px 18px 22px">
+      <p style="margin:0 0 6px;font-family:${SANS};font-size:12px;font-weight:bold;letter-spacing:2px;text-transform:uppercase;color:${C.red}">Вашият ваучер</p>
+      <p style="margin:0;font-family:${SERIF};font-size:46px;line-height:1.05;font-weight:bold;color:${C.deep}">&minus;${esc(percent)}%</p>
+      <p style="margin:4px 0 16px;font-family:${SANS};font-size:14px;color:${C.muted}">отстъпка за следващата ви поръчка</p>
+      <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto"><tr><td bgcolor="#ffffff" style="background:#ffffff;border:1px solid ${C.line};border-radius:12px;padding:12px 22px">
+        <span style="font-family:'Courier New',Courier,monospace;font-size:26px;font-weight:bold;letter-spacing:3px;color:${C.ink};-webkit-user-select:all;user-select:all">${esc(code)}</span>
+      </td></tr></table>
+      <p style="margin:10px 0 16px;font-family:${SANS};font-size:12px;line-height:1.5;color:${C.muted}">Задръжте пръст върху кода (на телефон) или го маркирайте, за да го копирате.</p>
+      <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto"><tr><td bgcolor="${C.red}" style="background:${C.red};border-radius:999px">
+        <a href="${esc(href)}" style="display:inline-block;padding:12px 26px;font-family:${SANS};font-size:15px;font-weight:bold;color:#ffffff;text-decoration:none;border-radius:999px">${label}</a></td></tr></table>
+    </td></tr></table>`;
+}
 export const stars = (n = 5) => `<span style="color:${C.gold};font-size:16px;letter-spacing:1px">${"★".repeat(n)}</span>`;
 export const colors = C;
 export const fonts = { SERIF, SANS };

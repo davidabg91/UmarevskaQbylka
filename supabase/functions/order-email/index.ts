@@ -54,6 +54,13 @@ function render(o: Order) {
         <div style="font-size:13px;color:${K.muted};padding-top:2px">${esc(String(i.meta ?? "").split(" · ")[0])} &times; ${esc(i.qty)}</div></td>
       <td align="right" valign="top" style="padding:12px 0 12px 12px;${cell};white-space:nowrap">${money(Number(i.qty) * Number(i.price))}</td>
     </tr>`).join("");
+  /* код за отстъпка: продуктите преди отстъпката и самата отстъпка (сметнати в базата) */
+  const disc = o.discount_code && Number(o.discount_amount) > 0;
+  const discRows = disc ? `
+        <tr><td style="padding:12px 0 0;font-family:${F.SANS};font-size:15px;color:${K.text}">Продукти</td>
+          <td align="right" style="padding:12px 0 0;font-family:${F.SANS};font-size:15px;color:${K.text};white-space:nowrap">${money(o.subtotal)}</td></tr>
+        <tr><td style="padding:6px 0 0;font-family:${F.SANS};font-size:15px;color:${K.green}">Отстъпка −${esc(o.discount_percent)}% <span style="font-size:13px;color:${K.muted}">(код ${esc(o.discount_code)})</span></td>
+          <td align="right" style="padding:6px 0 0;font-family:${F.SANS};font-size:15px;font-weight:bold;color:${K.green};white-space:nowrap">−${money(o.discount_amount)}</td></tr>` : "";
   const body = kicker("Потвърждение на поръчка")
     + h1("Благодарим за поръчката" + (first ? ", " + esc(first) : "") + "!")
     + p("Получихме заявката ви. Ще ви се обадим по телефона, за да я потвърдим и да уточним доставката.")
@@ -61,7 +68,7 @@ function render(o: Order) {
         <td style="font-family:${F.SANS};font-size:13px;color:${K.muted}">Номер на поръчката<br><strong style="font-size:18px;color:${K.deep};letter-spacing:.5px">${esc(o.code)}</strong></td>
         <td align="right" style="font-family:${F.SANS};font-size:13px;color:${K.muted}">Дата<br><strong style="font-size:15px;color:${K.ink}">${esc(dateBg(o.created_at))}</strong></td></tr></table>`)
     + h2("Вашата поръчка")
-    + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}
+    + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}${discRows}
         <tr><td style="padding:14px 0 0;font-family:${F.SERIF};font-size:18px;font-weight:bold;color:${K.deep}">Общо</td>
           <td align="right" style="padding:14px 0 0;font-family:${F.SERIF};font-size:20px;font-weight:bold;color:${K.deep};white-space:nowrap">${money(o.total)}</td></tr></table>`
     + small(`<span style="display:block;padding-top:6px">${shipNote}</span>`)
@@ -82,6 +89,7 @@ function render(o: Order) {
     "Получихме заявката ви. Ще ви се обадим по телефона, за да я потвърдим и да уточним доставката.",
     "", "Номер на поръчката: " + o.code, "",
     ...items.map((i) => `${i.name} (${String(i.meta ?? "").split(" · ")[0]}) × ${i.qty} — ${money(Number(i.qty) * Number(i.price))}`),
+    ...(disc ? ["Продукти: " + money(o.subtotal), "Отстъпка −" + o.discount_percent + "% (код " + o.discount_code + "): −" + money(o.discount_amount)] : []),
     "Общо: " + money(o.total), shipNote, "",
     "Получаване: " + del.join(", "), "",
     "Въпрос или промяна по поръчката? Телефон: " + PHONE,
@@ -120,7 +128,7 @@ Deno.serve(async (req) => {
     // маркира ги; връща само тези, които е маркирал сам (ако две извиквания се засекат)
     const { data: mine } = await sb.from("orders").update({ emailed_at: new Date().toISOString() })
       .in("id", pending.map((r) => r.id)).is("emailed_at", null)
-      .select("id, code, created_at, customer_name, email, delivery, courier, city, office_name, address, pickup_place, items, total");
+      .select("id, code, created_at, customer_name, email, delivery, courier, city, office_name, address, pickup_place, items, total, subtotal, discount_code, discount_percent, discount_amount");
 
     let sent = 0, failed = 0;
     for (const o of mine ?? []) {

@@ -987,6 +987,38 @@ html.inner.fx .preloader.fade-out .preloader__content{opacity:0;transform:transl
 .order-form [hidden],.order-form__error[hidden]{display:none}
 .order-done__code{font-size:.95rem}
 .order-done__code strong{color:var(--ink);letter-spacing:.04em}
+.order-done__disc{font-size:.92rem;color:var(--green-dk);font-weight:600}
+/* --- код за отстъпка във формата за поръчка --- */
+.order-form__items .is-struck b{font-family:inherit;font-size:.95rem;color:var(--muted);text-decoration:line-through}
+.order-form__items .order-form__disc{color:var(--green-dk)}
+.order-form__items .order-form__disc b{color:var(--green-dk)}
+.promo{display:flex;flex-direction:column;gap:.5rem;margin-top:-.2rem}
+.promo__open{align-self:flex-start;display:inline-flex;align-items:center;gap:.5rem;padding:.35rem .2rem;background:none;border:0;font:inherit;font-weight:700;font-size:.9rem;color:var(--green-dk);cursor:pointer;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:4px}
+.promo__open:hover{color:var(--green)}
+.promo__ico{display:inline-grid;place-items:center;width:1.5rem;height:1.5rem;border-radius:50%;background:var(--gold);color:var(--ink);font-size:.78rem;font-weight:800;text-decoration:none}
+.promo__row{display:flex;gap:.5rem}
+.sub-modal__form .promo__row input{flex:1;min-width:0;text-transform:uppercase;letter-spacing:.06em;font-weight:700}
+.sub-modal__form .promo__row input::placeholder{text-transform:none;letter-spacing:0;font-weight:500}
+.promo__row .btn{flex:none}
+.promo__ok{display:flex;align-items:center;gap:.75rem;padding:.7rem .9rem;border-radius:14px;background:color-mix(in srgb,var(--green-lt) 16%,#fff);border:1.5px dashed var(--green)}
+.promo__ok>span{flex:none;display:grid;place-items:center;width:1.9rem;height:1.9rem;border-radius:50%;background:var(--green);color:#fff;font-weight:800}
+.promo__ok p{flex:1;margin:0;line-height:1.3}
+.promo__ok b{display:block;font-size:.95rem;letter-spacing:.06em;color:var(--green-dk)}
+.promo__ok small{font-size:.84rem;font-weight:600;color:var(--muted)}
+.promo__x{flex:none;background:none;border:0;font:inherit;font-size:.82rem;font-weight:700;color:var(--muted);text-decoration:underline;cursor:pointer}
+.promo__x:hover{color:var(--red)}
+.promo__msg{margin:0;font-size:.86rem;font-weight:600;color:var(--green-dk)}
+.promo__msg:empty{display:none}
+.promo__msg.is-bad{color:#8f1d22}
+.promo[hidden],.promo [hidden]{display:none}
+/* известие „кодът е запазен“ при отваряне на линк с ?kod= */
+.promo-toast{position:fixed;z-index:90;left:50%;bottom:1.2rem;display:flex;align-items:center;gap:.8rem;width:min(460px,calc(100% - 2rem));padding:.85rem 1rem;border-radius:16px;background:var(--ink);color:#fff;box-shadow:0 22px 50px -18px rgba(0,0,0,.55);transform:translate(-50%,140%);opacity:0;transition:transform .45s cubic-bezier(.2,.8,.2,1),opacity .45s}
+.promo-toast.is-on{transform:translate(-50%,0);opacity:1}
+.promo-toast>span{font-size:1.5rem;line-height:1}
+.promo-toast p{flex:1;margin:0;font-size:.9rem;line-height:1.4;color:rgba(255,255,255,.88)}
+.promo-toast b{color:#fff}
+.promo-toast button{flex:none;background:none;border:0;color:rgba(255,255,255,.7);font-size:1rem;cursor:pointer;padding:.3rem}
+@media (prefers-reduced-motion:reduce){.promo-toast{transition:none}}
 .contact__form-status{margin:0;font-size:.88rem;font-weight:600;color:rgba(255,255,255,.9);min-height:1.2em}
 
 /* ===== SUBSCRIBE MODAL ===== */

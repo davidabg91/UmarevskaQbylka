@@ -23,7 +23,7 @@
   const SECTIONS = { hero: 'Начален екран', story: 'Нашата история', values: 'Нашето обещание', shop: 'Магазин', subscribe: 'Абонамент',
     gallery: 'Галерия', media: 'В медиите', blog: 'Блог', locations: 'Обекти', contact: 'Контакти', footer: 'Футър', article: 'Статии от блога' };
   const DEVICES = { mobile: 'Телефон', tablet: 'Таблет', desktop: 'Компютър' };
-  const TITLES = { home: 'Табло', orders: 'Поръчки', ships: 'Пратки', subs: 'Абонаменти', calendar: 'Доставки по абонаменти', messages: 'Запитвания', reviews: 'Отзиви', stats: 'Статистика', carts: 'Изоставени кошници', products: 'Продукти и промоции', plans: 'Абонаментни планове' };
+  const TITLES = { home: 'Табло', orders: 'Поръчки', ships: 'Пратки', subs: 'Абонаменти', calendar: 'Доставки по абонаменти', messages: 'Запитвания', reviews: 'Отзиви', codes: 'Кодове за отстъпка', stats: 'Статистика', carts: 'Изоставени кошници', products: 'Продукти и промоции', plans: 'Абонаментни планове' };
   const COURIER = { econt: 'Еконт', speedy: 'Спиди', pigeon: 'Pigeon Express' };
   /* как и къде се получава поръчката — с думи */
   const deliveryText = o => o.delivery === 'pickup' ? 'Вземане от обект: ' + (o.pickup_place || '—')
@@ -34,7 +34,9 @@
 
   const S = { view: 'home', range: 7, orders: [], subs: [], msgs: [], reviews: [], deliveries: [], events: [], stats: null, products: [], plans: [], banner: null,
               shipments: [], courierCfg: null, lb: null, drawerOrder: null, orderFilter: 'all', orderSearch: '', calMonth: null,
-              orderTab: 'list', ostat: { preset: '30', from: '', to: '' } };
+              orderTab: 'list', ostat: { preset: '30', from: '', to: '' },
+              codes: [], rvSet: { enabled: true, percent: 5 }, codeFilter: 'all', codeSrc: 'all', codeSearch: '', codeFresh: [],
+              codeGen: { percent: 10, n: 1, prefix: '', until: '', note: '' } };
 
   /* ====================================================================== вход */
   const loginEl = $('#login'), appEl = $('#app');
@@ -81,11 +83,14 @@
       D.select('products', { order: 'sort.asc' }), D.select('plans', { order: 'sort.asc' }),
       D.select('site_settings', { order: 'key.asc' }),
       D.select('shipments').catch(err => { if (err && err.auth) throw err; return []; }),
-      D.select('reviews').catch(err => { if (err && err.auth) throw err; return []; })
+      D.select('reviews').catch(err => { if (err && err.auth) throw err; return []; }),
+      D.select('discount_codes').catch(err => { if (err && err.auth) throw err; return []; })
     ]).then(r => {
       S.orders = r[0]; S.subs = r[1]; S.msgs = r[2]; S.deliveries = r[3]; S.events = r[4];
       S.products = r[5]; S.plans = r[6]; S.shipments = r[8] || []; S.reviews = r[9] || [];
       const bn = (r[7] || []).find(x => x.key === 'promo_banner'); S.banner = bn ? bn.value : null;
+      const rvs = (r[7] || []).find(x => x.key === 'review_voucher'); S.rvSet = Object.assign({ enabled: true, percent: 5 }, rvs ? rvs.value : {});
+      S.codes = r[10] || [];
       S.stats = analyze(S.events);
       render();
       ensureCfg().then(() => { if (S.view === 'ships') renderQuiet(); }).catch(() => {});
@@ -369,7 +374,7 @@
       rows.map(o => `<tr class="rowlink" data-order="${esc(o.id)}" tabindex="0"><td class="mono">${esc(o.code)}</td><td>${esc(fmtDT(o.created_at))}</td>
         <td>${esc(o.customer_name)}<small>${esc(o.phone)}</small>${mailMarks(o)}</td>
         <td>${(o.items || []).map(i => esc(i.name) + ' × ' + esc(i.qty)).join('<br>')}<small>${esc(deliveryText(o))}</small></td>
-        <td class="num">${money(o.total)}</td><td>${badge(ORDER_ST, o.status)}${shipMini(o)}</td></tr>`).join('') + '</tbody></table></div>';
+        <td class="num">${money(o.total)}${o.discount_code ? `<small class="disc-mini" title="код ${esc(o.discount_code)}">−${esc(o.discount_percent)}% код</small>` : ''}</td><td>${badge(ORDER_ST, o.status)}${shipMini(o)}</td></tr>`).join('') + '</tbody></table></div>';
   }
   /* какво е пратено на клиента: имейл с потвърждение, имейл с покана за отзив,
      и съобщение за отзив, копирано от панела или отворено в Viber/SMS (пратено ръчно) */
@@ -571,6 +576,8 @@
       kpi('Ябълки на поръчка', n ? r.kg / n : 0, prev && prev.ok.length ? prev.kg / prev.ok.length : 0, 'kg'),
       kpi('Продукти на бройка (сок, оцет и др.)', r.pcs, prev && prev.pcs, 'int'),
       kpi('Отказани поръчки', r.cancelled, prev && prev.cancelled, 'int'),
+      kpi('Поръчки с код за отстъпка', r.ok.filter(o => o.discount_code).length, prev && prev.ok.filter(o => o.discount_code).length, 'int'),
+      kpi('Дадена отстъпка с кодове', r2(r.ok.reduce((a, o) => a + (+o.discount_amount || 0), 0)), prev && r2(prev.ok.reduce((a, o) => a + (+o.discount_amount || 0), 0)), 'eur'),
       [], [{ v: 'Отказаните поръчки не се броят в оборота и продажбите.' + (pr ? ' Предходният период е ' + dmy(pr.from) + ' – ' + dmy(pr.to) + ' (сравнение ' + pr.text + ').' : ''), s: 'note' }]];
 
     /* По дни или по месеци */
@@ -615,13 +622,14 @@
       .concat(packs.length ? [[{ v: 'Общо', s: 'b' }, { v: packs.reduce((a, p) => a + p.v, 0), s: 'intB' }, { v: r.kg, s: 'kgB' }]] : []);
 
     /* Поръчките в периода */
-    const ordRows = [H(['Номер', 'Дата', 'Статус', 'Клиент', 'Телефон', 'Имейл', 'Получаване', 'Адрес / офис / обект', 'Продукти', 'Ябълки', 'Бройки', 'Стоки', 'Доставка', 'Бележка'])]
+    const ordRows = [H(['Номер', 'Дата', 'Статус', 'Клиент', 'Телефон', 'Имейл', 'Получаване', 'Адрес / офис / обект', 'Продукти', 'Ябълки', 'Бройки', 'Стоки', 'Отстъпка', 'Код', 'Доставка', 'Бележка'])]
       .concat(list.slice().sort((a, b) => (a.created_at < b.created_at ? -1 : 1)).map(o => [o.code, fmtDT(o.created_at), (ORDER_ST[o.status] || [o.status])[0],
         o.customer_name, o.phone, o.email, deliveryText(o),
         o.delivery === 'pickup' ? o.pickup_place : o.delivery === 'office' ? o.office_name : [o.city, o.address].filter(Boolean).join(', '),
         (o.items || []).map(i => i.name + (i.meta ? ' (' + i.meta + ')' : '') + ' × ' + i.qty).join('; '),
         orderKg(o) ? { v: orderKg(o), s: 'kg' } : '', orderPcs(o) ? { v: orderPcs(o), s: 'int' } : '',
-        { v: r2(o.total), s: 'eur' }, o.delivery_price == null ? '' : { v: r2(o.delivery_price), s: 'eur' }, o.note]));
+        { v: r2(o.total), s: 'eur' }, o.discount_amount ? { v: r2(o.discount_amount), s: 'eur' } : '', o.discount_code || '',
+        o.delivery_price == null ? '' : { v: r2(o.delivery_price), s: 'eur' }, o.note]));
 
     const b = UMXlsx.blob([
       { name: 'Обобщение', cols: [40, 18, 18, 12], rows: sum },
@@ -629,7 +637,7 @@
       { name: 'Продукти', cols: [34, 11, 13, 11, 14, 15], rows: prodRows, freeze: 1 },
       { name: 'Куриери', cols: [22, 11, 9, 10, 10, 14, 16], rows: courRows, freeze: 1 },
       { name: 'Разфасовки', cols: [14, 20, 13], rows: packRows, freeze: 1 },
-      { name: 'Поръчки', cols: [12, 17, 12, 24, 15, 26, 26, 34, 50, 11, 9, 11, 11, 30], rows: ordRows, freeze: 1, filter: 1 }
+      { name: 'Поръчки', cols: [12, 17, 12, 24, 15, 26, 26, 34, 50, 11, 9, 11, 11, 18, 11, 30], rows: ordRows, freeze: 1, filter: 1 }
     ]);
     const a = document.createElement('a');
     a.href = URL.createObjectURL(b);
@@ -760,7 +768,9 @@
       const links = (r && r.links) || [];
       if (!links.length) { box.innerHTML = '<p class="note">Продуктите от тази поръчка вече не се продават — няма за какво да се остави отзив.</p>'; return; }
       const first = String(o.customer_name || '').trim().split(/\s+/)[0];
-      const text = 'Здравейте' + (first ? ', ' + first : '') + '! Благодарим за поръчката от Умаревска Ябълка. Ще се радваме на кратък отзив: ' + links.map(l => l.url).join(' ');
+      const vs = (r && r.voucher) || S.rvSet;
+      const text = 'Здравейте' + (first ? ', ' + first : '') + '! Благодарим за поръчката от Умаревска Ябълка. Ще се радваме на кратък отзив'
+        + (vs && vs.enabled ? ' — за него ще получите код за ' + vs.percent + '% отстъпка за следващата поръчка' : '') + ': ' + links.map(l => l.url).join(' ');
       S.revText = text; S.revOrder = id;
       box.innerHTML = `<ul class="items">${links.map(l => `<li><span>${esc(l.name)}<small>${esc(l.url)}</small></span></li>`).join('')}</ul>
         <div class="actions"><button class="btn btn--ghost btn--sm" data-rvcopy>Копирай съобщението</button>
@@ -815,6 +825,165 @@
           <td class="num">${money(s.cartTotal)}</td><td>${s.checkout ? badge({ x: ['Отвори формата за поръчка', 'warn'] }, 'x') : badge({ x: ['Само сложи в кошницата', 'off'] }, 'x')}</td>
           <td>${esc(DEVICES[s.device] || s.device)}</td><td>${esc(s.ref === 'direct' ? 'Директно' : s.ref)}</td></tr>`).join('') + '</tbody></table></div>'
         : '<div class="empty">Няма изоставени кошници за този период.</div>') + '</div>';
+  }
+
+  /* ====================================================================== кодове за отстъпка */
+  const CODE_ST = { active: ['Активен', 'ok'], used: ['Използван', 'info'], expired: ['Изтекъл', 'warn'], off: ['Спрян', 'off'] };
+  const codeSt = c => c.used_at ? 'used' : !c.active ? 'off' : c.expires_at && new Date(c.expires_at) < new Date() ? 'expired' : 'active';
+  const CODE_ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';   /* без 0/O, 1/I/L — да не се бъркат при преписване */
+  const randCode = n => { const a = new Uint32Array(n); crypto.getRandomValues(a); return Array.from(a, x => CODE_ALPHA[x % CODE_ALPHA.length]).join(''); };
+  const TRANSLIT = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sht', ъ: 'a', ь: 'y', ю: 'yu', я: 'ya' };
+  /* началото на кода: кирилицата се пише на латиница (коледа → KOLEDA), остават само букви, цифри и тире */
+  const codePrefix = s => String(s || '').toLowerCase().replace(/[а-я]/g, ch => TRANSLIT[ch] || '').toUpperCase()
+    .replace(/\s+/g, '-').replace(/[^A-Z0-9-]/g, '').replace(/-{2,}/g, '-').replace(/^-+|-+$/g, '').slice(0, 12).replace(/-+$/, '');
+  const endOfDay = k => { const d = parseDay(k); d.setHours(23, 59, 59, 0); return d.toISOString(); };
+  const dateOnly = iso => iso ? dayKey(new Date(iso)) : '';
+  const fmtD = iso => { const d = new Date(iso); return pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + '.' + d.getFullYear(); };
+  const orderById = id => id ? S.orders.find(o => o.id === id) : null;
+  const orderBtn = o => o ? `<button class="linkbtn" data-order="${esc(o.id)}">${esc(o.code)}</button>` : '';
+
+  function viewCodes() {
+    const all = S.codes, rv = S.rvSet;
+    const counts = { all: all.length }; all.forEach(c => { const k = codeSt(c); counts[k] = (counts[k] || 0) + 1; });
+    const withCode = S.orders.filter(o => o.discount_code && o.status !== 'cancelled');
+    const given = withCode.reduce((a, o) => a + (+o.discount_amount || 0), 0);
+    const reviewCodes = all.filter(c => c.source === 'review');
+    const f = S.codeFilter, src = S.codeSrc, q = S.codeSearch.trim().toLowerCase();
+    const rows = all.filter(c => (f === 'all' || codeSt(c) === f) && (src === 'all' || c.source === src) && (!q || [c.code, c.note,
+      (orderById(c.order_id) || {}).code, (orderById(c.order_id) || {}).customer_name, (orderById(c.used_order_id) || {}).code, (orderById(c.used_order_id) || {}).customer_name].join(' ').toLowerCase().includes(q)));
+    const chips = [['all', 'Всички'], ['active', 'Активни'], ['used', 'Използвани'], ['expired', 'Изтекли'], ['off', 'Спрени']];
+    const fresh = S.codeFresh;
+    return `<div class="tiles">
+        <div class="tile"><span class="tile__label">Активни кодове</span><span class="tile__value">${num(counts.active || 0)}</span><span class="tile__sub">могат да се използват сега</span></div>
+        <div class="tile"><span class="tile__label">Използвани</span><span class="tile__value">${num(counts.used || 0)}</span><span class="tile__sub">от ${num(all.length)} издадени${all.length ? ' · ' + String(pct(counts.used || 0, all.length)).replace('.', ',') + '%' : ''}</span></div>
+        <div class="tile"><span class="tile__label">Дадена отстъпка</span><span class="tile__value">${money(given)}</span><span class="tile__sub">в ${num(withCode.length)} ${withCode.length === 1 ? 'поръчка' : 'поръчки'}</span></div>
+        <div class="tile"><span class="tile__label">Кодове за отзив</span><span class="tile__value">${num(reviewCodes.length)}</span><span class="tile__sub">${num(reviewCodes.filter(c => c.used_at).length)} използвани · ${rv.enabled ? 'включени' : 'изключени'}</span></div>
+      </div>
+      <div class="grid2">
+        <div class="card"><div class="card__head"><h2>Ваучер за отзив</h2>${badge({ on: ['Включен', 'ok'], off: ['Изключен', 'off'] }, rv.enabled ? 'on' : 'off')}</div>
+          <label class="check"><input type="checkbox" id="rvOn"${rv.enabled ? ' checked' : ''} /> Давай код за отстъпка на всеки, който остави отзив</label>
+          <div class="fields2" style="margin-top:.9rem"><label class="field">Отстъпка (%)<input id="rvPc" type="number" min="1" max="90" step="1" value="${esc(rv.percent)}" /></label></div>
+          <p class="note" style="margin-top:.8rem">Когато е включен: поканата за отзив и страниците на продуктите казват „${esc(rv.percent)}% отстъпка за отзив“, а след изпращане на отзива клиентът вижда кода на екрана и го получава по имейл. Важи за всеки отзив, независимо от оценката — така е честно и така пише на сайта.</p>
+          <p class="note">Когато е изключен: не се дават нови кодове и текстовете за отстъпка изчезват. Вече дадените кодове остават валидни — можете да спрете отделен код от таблицата долу.</p>
+          <div class="actions" style="margin-top:.9rem"><button class="btn btn--primary btn--sm" data-rvsetsave>Запази</button></div>
+        </div>
+        <div class="card"><div class="card__head"><h2>Нови кодове</h2><small>всеки код важи за една поръчка</small></div>
+          <div class="fields2">
+            <label class="field">Отстъпка (%)<input id="cgPc" type="number" min="1" max="90" step="1" value="${esc(S.codeGen.percent)}" /></label>
+            <label class="field">Брой кодове<input id="cgN" type="number" min="1" max="100" step="1" value="${esc(S.codeGen.n)}" /></label>
+            <label class="field">Начало на кода (по желание)<input id="cgPre" maxlength="12" placeholder="напр. KOLEDA" value="${esc(S.codeGen.prefix)}" /></label>
+            <label class="field">Валиден до (по желание)<input id="cgExp" type="date" min="${todayKey()}" value="${esc(S.codeGen.until)}" /></label>
+          </div>
+          <label class="field" style="margin-top:.8rem">Бележка (за кого / по какъв повод)<input id="cgNote" maxlength="200" placeholder="напр. за Мария от пазара" value="${esc(S.codeGen.note)}" /></label>
+          <div class="actions" style="margin-top:.9rem"><button class="btn btn--green btn--sm" data-cgen>Генерирай</button></div>
+          <p class="note" style="margin-top:.6rem">Отстъпката се смята от цената на продуктите, без доставката. Базата проверява кода при поръчката и го затваря след първото използване.</p>
+          ${fresh.length ? `<div class="codes-new"><div class="card__head" style="margin:0 0 .5rem"><b>Готово — ${num(fresh.length)} ${fresh.length === 1 ? 'нов код' : 'нови кода'}</b>
+            <button class="btn btn--ghost btn--sm" data-ccopyall>Копирай ${fresh.length === 1 ? 'кода' : 'всички'}</button></div>
+            <ul>${fresh.map(c => `<li><code>${esc(c)}</code><button class="linkbtn" data-ccopy="${esc(c)}">Копирай</button></li>`).join('')}</ul></div>` : ''}
+        </div>
+      </div>
+      <div class="card"><div class="bar" style="margin-bottom:1rem">
+          <div class="chips">${chips.map(c => `<button class="chip${f === c[0] ? ' active' : ''}" data-cf="${c[0]}">${esc(c[1])}<b>${num(counts[c[0]] || 0)}</b></button>`).join('')}</div>
+          <select id="codeSrc" class="search" style="flex:0 1 190px" aria-label="Източник"><option value="all"${src === 'all' ? ' selected' : ''}>Всички кодове</option><option value="admin"${src === 'admin' ? ' selected' : ''}>Създадени от вас</option><option value="review"${src === 'review' ? ' selected' : ''}>За отзив</option></select>
+          <input class="search" id="codeSearch" type="search" placeholder="Търси по код, бележка, клиент…" value="${esc(S.codeSearch)}" aria-label="Търсене в кодовете" />
+          <button class="btn btn--ghost btn--sm" data-cxlsx>Свали в Excel</button>
+        </div>
+        ${rows.length ? `<div class="tablewrap"><table class="codes"><thead><tr><th>Код</th><th class="num">Отстъпка</th><th>Откъде</th><th>Създаден</th><th>Валиден до</th><th>Статус</th><th>Използван</th><th></th></tr></thead><tbody>` +
+          rows.map(codeRow).join('') + '</tbody></table></div>'
+        : `<div class="empty">${all.length ? 'Няма кодове по този филтър.' : 'Още няма кодове. Създайте първия от „Нови кодове“ горе.'}</div>`}
+      </div>`;
+  }
+  function codeRow(c) {
+    const st = codeSt(c), from = orderById(c.order_id), used = orderById(c.used_order_id);
+    return `<tr><td><span class="mono">${esc(c.code)}</span> <button class="linkbtn" data-ccopy="${esc(c.code)}" aria-label="Копирай ${esc(c.code)}">копирай</button>${c.note ? `<small>${esc(c.note)}</small>` : ''}</td>
+      <td class="num"><b>−${esc(c.percent)}%</b></td>
+      <td>${c.source === 'review' ? 'За отзив' + (from ? '<small>поръчка ' + orderBtn(from) + ' · ' + esc(from.customer_name) + '</small>' : '') : 'Създаден от вас'}</td>
+      <td>${esc(fmtD(c.created_at))}</td><td>${c.expires_at ? esc(fmtD(c.expires_at)) : '<span class="note">без срок</span>'}</td>
+      <td>${badge(CODE_ST, st)}</td>
+      <td>${c.used_at ? esc(fmtD(c.used_at)) + (used ? '<small>' + orderBtn(used) + ' · ' + esc(used.customer_name) + (used.discount_amount ? ' · −' + money(used.discount_amount) : '') + '</small>' : '') : '—'}</td>
+      <td class="num"><div class="actions" style="justify-content:flex-end;flex-wrap:nowrap">
+        ${c.used_at ? '' : `<button class="btn btn--ghost btn--sm" data-ctoggle="${esc(c.id)}">${c.active ? 'Спри' : 'Пусни'}</button>`}
+        <button class="btn btn--ghost btn--sm" data-cedit="${esc(c.id)}">Детайли</button></div></td></tr>`;
+  }
+  function codeDrawer(id) {
+    const c = S.codes.find(x => x.id === id); if (!c) return;
+    const st = codeSt(c), from = orderById(c.order_id), used = orderById(c.used_order_id);
+    openDrawer(`<div class="drawer__head"><div><h2 class="mono">${esc(c.code)}</h2><span class="note">${c.source === 'review' ? 'код за отзив' : 'създаден от вас'} · ${esc(fmtDT(c.created_at))}</span></div><button class="drawer__close" data-close-drawer aria-label="Затвори">✕</button></div>
+      <div>${badge(CODE_ST, st)}</div>
+      <dl class="kv"><dt>Отстъпка</dt><dd>−${esc(c.percent)}% от продуктите</dd>
+        ${c.source === 'review' ? `<dt>За отзив към</dt><dd>${from ? 'поръчка ' + orderBtn(from) + ' · ' + esc(from.customer_name) : '—'}</dd><dt>По имейл</dt><dd>${c.emailed_at ? 'пратен ' + esc(fmtDT(c.emailed_at)) : 'не е пратен (няма имейл или още не е изпратен)'}</dd>` : ''}
+        <dt>Използван</dt><dd>${c.used_at ? esc(fmtDT(c.used_at)) + (used ? ' · поръчка ' + orderBtn(used) + ' · ' + esc(used.customer_name) + (used.discount_amount ? ' · отстъпка ' + money(used.discount_amount) : '') : '') : 'не'}</dd></dl>
+      <button class="btn btn--ghost btn--sm" data-ccopy="${esc(c.code)}" style="align-self:flex-start">Копирай кода</button>
+      ${c.used_at ? '<p class="note">Използваният код не може да се променя — пазим го като история на поръчката.</p>' : `
+      <div class="fields2">
+        <label class="field">Отстъпка (%)<input id="ceP" type="number" min="1" max="90" step="1" value="${esc(c.percent)}" /></label>
+        <label class="field">Валиден до<input id="ceExp" type="date" value="${esc(dateOnly(c.expires_at))}" /></label>
+      </div>
+      <label class="field">Бележка<input id="ceNote" maxlength="200" value="${esc(c.note || '')}" /></label>
+      <label class="check"><input type="checkbox" id="ceOn"${c.active ? ' checked' : ''} /> Кодът е активен (може да се използва)</label>
+      <div class="actions"><button class="btn btn--primary btn--sm" data-csave="${esc(c.id)}">Запази</button>
+        <button class="btn btn--danger btn--sm" data-cdel="${esc(c.id)}">Изтрий</button></div>
+      ${c.source === 'review' ? '<p class="note">Ако изтриете код за отзив, клиентът ще получи нов, когато редактира отзива си. За да не ползва отстъпката, по-добре махнете отметката „активен“.</p>' : ''}`}`);
+  }
+  function saveRvSet() {
+    const pc = Math.round(+$('#rvPc').value);
+    if (!(pc >= 1 && pc <= 90)) return toast('Отстъпката трябва да е между 1 и 90%');
+    const value = { enabled: $('#rvOn').checked, percent: pc };
+    guard(D.adminUpsert('site_settings', { key: 'review_voucher', value }, 'key')).then(() => {
+      S.rvSet = value; render();
+      toast(value.enabled ? 'Ваучерът за отзив е включен — ' + pc + '% отстъпка' : 'Ваучерите за отзив са изключени');
+    });
+  }
+  function genCodes(btn) {
+    const g = { percent: Math.round(+$('#cgPc').value), n: Math.round(+$('#cgN').value), prefix: $('#cgPre').value, until: $('#cgExp').value, note: $('#cgNote').value.trim() };
+    if (!(g.percent >= 1 && g.percent <= 90)) return toast('Отстъпката трябва да е между 1 и 90%');
+    if (!(g.n >= 1 && g.n <= 100)) return toast('Броят кодове трябва да е между 1 и 100');
+    if (g.until && g.until < todayKey()) return toast('Датата „Валиден до“ е минала');
+    S.codeGen = g;
+    const pre = codePrefix(g.prefix), have = new Set(S.codes.map(c => c.code));
+    const make = () => { const set = new Set(); while (set.size < g.n) { const k = (pre ? pre + '-' : 'UY' + g.percent + '-') + randCode(7); if (!have.has(k)) set.add(k); } return Array.from(set); };
+    const rowsOf = codes => codes.map(code => ({ code, percent: g.percent, source: 'admin', note: g.note || null, expires_at: g.until ? endOfDay(g.until) : null, active: true }));
+    btn.disabled = true;
+    let codes = make();
+    D.adminInsert('discount_codes', rowsOf(codes))
+      .catch(err => { if (err && err.auth) throw err; codes = make(); return D.adminInsert('discount_codes', rowsOf(codes)); })   /* рядко съвпадение — нов опит */
+      .then(() => D.select('discount_codes'))
+      .then(list => { S.codes = list; S.codeFresh = codes; S.codeFilter = 'all'; render(); toast(codes.length === 1 ? 'Кодът е създаден' : 'Създадени са ' + codes.length + ' кода'); })
+      .catch(err => { if (err && err.auth) showLogin(err.message); else toast('Кодовете не бяха създадени: ' + (err && err.message || err)); })
+      .finally(() => { btn.disabled = false; });
+  }
+  function saveCode(id) {
+    const c = S.codes.find(x => x.id === id); if (!c) return;
+    const pc = Math.round(+$('#ceP').value), exp = $('#ceExp').value;
+    if (!(pc >= 1 && pc <= 90)) return toast('Отстъпката трябва да е между 1 и 90%');
+    const patch = { percent: pc, expires_at: exp ? endOfDay(exp) : null, note: $('#ceNote').value.trim() || null, active: $('#ceOn').checked };
+    guard(D.update('discount_codes', id, patch)).then(() => { patchLocal(S.codes, id, patch); render(); codeDrawer(id); toast('Кодът е запазен'); });
+  }
+  function copyText(text, msg) {
+    (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => toast(msg || 'Копирано'), () => toast('Копирането не успя — маркирайте кода ръчно'));
+  }
+  function codesXlsx() {
+    if (!window.UMXlsx) return toast('Файлът не можа да се създаде — презаредете страницата');
+    const H = a => a.map(v => ({ v, s: 'h' })), r2 = v => Math.round((+v || 0) * 100) / 100;
+    const list = S.codes.slice().sort((a, b) => (a.created_at < b.created_at ? -1 : 1));
+    const rows = [H(['Код', 'Отстъпка %', 'Откъде', 'Бележка', 'Създаден', 'Валиден до', 'Статус', 'Използван на', 'Поръчка', 'Клиент', 'Отстъпка €'])]
+      .concat(list.map(c => {
+        const from = orderById(c.order_id), used = orderById(c.used_order_id);
+        return [c.code, { v: +c.percent, s: 'int' }, c.source === 'review' ? 'За отзив' + (from ? ' (поръчка ' + from.code + ')' : '') : 'Създаден от вас', c.note || '',
+          fmtD(c.created_at), c.expires_at ? fmtD(c.expires_at) : 'без срок', CODE_ST[codeSt(c)][0], c.used_at ? fmtDT(c.used_at) : '',
+          used ? used.code : '', used ? used.customer_name : '', used && used.discount_amount ? { v: r2(used.discount_amount), s: 'eur' } : ''];
+      }));
+    const used = S.codes.filter(c => c.used_at).length, given = S.orders.filter(o => o.discount_code && o.status !== 'cancelled').reduce((a, o) => a + (+o.discount_amount || 0), 0);
+    const sum = [[{ v: 'Кодове за отстъпка — Умаревска Ябълка', s: 'title' }], ['Изтеглено на', fmtDT(new Date().toISOString())], [],
+      H(['Показател', 'Стойност']), ['Издадени кодове', { v: S.codes.length, s: 'int' }], ['Активни', { v: S.codes.filter(c => codeSt(c) === 'active').length, s: 'int' }],
+      ['Използвани', { v: used, s: 'int' }], ['Изтекли', { v: S.codes.filter(c => codeSt(c) === 'expired').length, s: 'int' }], ['Спрени', { v: S.codes.filter(c => codeSt(c) === 'off').length, s: 'int' }],
+      ['Кодове за отзив', { v: S.codes.filter(c => c.source === 'review').length, s: 'int' }], ['Дадена отстъпка (без отказаните поръчки)', { v: r2(given), s: 'eurB' }]];
+    const b = UMXlsx.blob([{ name: 'Обобщение', cols: [40, 16], rows: sum }, { name: 'Кодове', cols: [20, 11, 30, 30, 12, 12, 12, 17, 12, 24, 12], rows, freeze: 1, filter: 1 }]);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(b); a.download = 'kodove-za-otstapka-' + dayKey(new Date()) + '.xlsx';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    toast('Изтеглен е Excel файл с кодовете');
   }
 
   /* ====================================================================== продукти, промоции и планове */
@@ -1096,7 +1265,9 @@
         <dt>Пратено</dt><dd id="oSent">${sentText(o)}</dd></dl>
       ${contactBtns(o.phone, o.email)}
       <ul class="items">${(o.items || []).map(i => `<li><span>${esc(i.name)}<small>${esc(i.meta || '')} × ${esc(i.qty)}</small></span><b>${money((+i.price || 0) * (+i.qty || 1))}</b></li>`).join('')}
-        <li><span>Стоки</span><b>${money(o.total)}</b></li>
+        ${o.discount_code ? `<li><span>Стоки</span><b>${money(o.subtotal)}</b></li>
+        <li class="disc"><span>Отстъпка −${esc(o.discount_percent)}%<small>код <button class="linkbtn mono" data-go="codes">${esc(o.discount_code)}</button></small></span><b>−${money(o.discount_amount)}</b></li>
+        <li><span>Стоки след отстъпката</span><b>${money(o.total)}</b></li>` : `<li><span>Стоки</span><b>${money(o.total)}</b></li>`}
         ${o.delivery_price ? `<li><span>Доставка</span><b>${money(o.delivery_price)}</b></li>` : ''}
         <li><span>Общо</span><b class="sum">${money((+o.total || 0) + (+o.delivery_price || 0))}</b></li></ul>
       <section class="ships" id="shipSec">${shipSection(o)}</section>
@@ -1646,12 +1817,13 @@
   /* ====================================================================== действия */
   function patchLocal(list, id, patch) { const r = list.find(x => x.id === id); if (r) Object.assign(r, patch); }
   function csv() {
-    const head = ['Номер', 'Дата', 'Статус', 'Клиент', 'Телефон', 'Имейл', 'Получаване', 'Адрес / офис / обект', 'Тегло (кг)', 'Продукти', 'Стоки (€)', 'Доставка (€)', 'Товарителница', 'Бележка'];
+    const head = ['Номер', 'Дата', 'Статус', 'Клиент', 'Телефон', 'Имейл', 'Получаване', 'Адрес / офис / обект', 'Тегло (кг)', 'Продукти', 'Стоки (€)', 'Код за отстъпка', 'Отстъпка (€)', 'Доставка (€)', 'Товарителница', 'Бележка'];
     const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
     const lines = [head.map(q).join(';')].concat(S.orders.map(o => [o.code, fmtDT(o.created_at), (ORDER_ST[o.status] || [o.status])[0], o.customer_name, o.phone, o.email,
       deliveryText(o), o.delivery === 'pickup' ? o.pickup_place : o.delivery === 'office' ? o.office_name : [o.city, o.address].filter(Boolean).join(', '),
       o.weight_kg == null ? '' : String(o.weight_kg).replace('.', ','),
       (o.items || []).map(i => i.name + ' ' + (i.meta || '') + ' x' + i.qty).join(' | '), String(o.total).replace('.', ','),
+      o.discount_code ? o.discount_code + ' (−' + o.discount_percent + '%)' : '', o.discount_amount == null ? '' : String(o.discount_amount).replace('.', ','),
       o.delivery_price == null ? '' : String(o.delivery_price).replace('.', ','),
       S.shipments.filter(x => x.order_id === o.id && !x.cancelled_at).map(x => (COURIER[x.courier] || x.courier) + ' ' + x.number).join(', '), o.note].map(q).join(';')));
     download('porachki-' + dayKey(new Date()) + '.csv', '﻿' + lines.join('\r\n'), 'text/csv;charset=utf-8');
@@ -1683,10 +1855,10 @@
   function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
 
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-view],[data-go],[data-range],[data-order],[data-sub],[data-close-drawer],[data-ofilter],[data-csv],[data-xlsx],[data-ics],[data-cal],[data-deliver],[data-ostatus],[data-onote],[data-odel],[data-sstatus],[data-ssave],[data-sdel],[data-msgread],[data-msgdel],[data-push],[data-install],[data-product],[data-pnew],[data-psave],[data-pdel],[data-plan],[data-plnew],[data-plsave],[data-pldel],[data-bnsave],[data-otab],[data-oper],[data-ocalled],[data-rvf],[data-rvst],[data-rvreply],[data-rvdel],[data-rvlink],[data-rvcopy],[data-rvsent]');
+    const t = e.target.closest('[data-view],[data-go],[data-range],[data-order],[data-sub],[data-close-drawer],[data-ofilter],[data-csv],[data-xlsx],[data-ics],[data-cal],[data-deliver],[data-ostatus],[data-onote],[data-odel],[data-sstatus],[data-ssave],[data-sdel],[data-msgread],[data-msgdel],[data-push],[data-install],[data-product],[data-pnew],[data-psave],[data-pdel],[data-plan],[data-plnew],[data-plsave],[data-pldel],[data-bnsave],[data-otab],[data-oper],[data-ocalled],[data-rvf],[data-rvst],[data-rvreply],[data-rvdel],[data-rvlink],[data-rvcopy],[data-rvsent],[data-cf],[data-cgen],[data-ccopy],[data-ccopyall],[data-ctoggle],[data-cedit],[data-csave],[data-cdel],[data-cxlsx],[data-rvsetsave]');
     if (!t) return;
     const ds = t.dataset;
-    if (ds.view || ds.go) { S.view = ds.view || ds.go; try { history.replaceState(null, '', '#' + S.view); } catch (err) {} render(); window.scrollTo(0, 0); }
+    if (ds.view || ds.go) { if (ds.go) closeDrawer(); S.view = ds.view || ds.go; try { history.replaceState(null, '', '#' + S.view); } catch (err) {} render(); window.scrollTo(0, 0); }
     else if (ds.push) ({ on: pushOn, off: pushOff, test: pushTest })[ds.push]();
     else if ('install' in ds) { if (installEvt) { installEvt.prompt(); installEvt = null; } }
     else if (ds.range) { S.range = +ds.range; $$('#range button').forEach(b => b.classList.toggle('active', b === t)); loadAll(); }
@@ -1735,18 +1907,37 @@
     else if (ds.rvlink) revLinks(ds.rvlink, t);
     else if ('rvcopy' in ds) { (navigator.clipboard ? navigator.clipboard.writeText(S.revText || '') : Promise.reject()).then(() => markShared(S.revOrder, 'copy', 'Съобщението е копирано — отбелязах го в поръчката'), () => toast('Копирането не успя — маркирайте линка ръчно')); }
     else if (ds.rvsent) markShared(S.revOrder, ds.rvsent);   // връзката към Viber / SMS се отваря нормално
+    else if (ds.cf) { S.codeFilter = ds.cf; render(); }
+    else if ('cgen' in ds) genCodes(t);
+    else if (ds.ccopy) copyText(ds.ccopy, 'Кодът ' + ds.ccopy + ' е копиран');
+    else if ('ccopyall' in ds) copyText(S.codeFresh.join('\n'), S.codeFresh.length === 1 ? 'Кодът е копиран' : 'Копирани са ' + S.codeFresh.length + ' кода');
+    else if (ds.ctoggle) {
+      const c = S.codes.find(x => x.id === ds.ctoggle); if (!c) return;
+      const patch = { active: !c.active };
+      guard(D.update('discount_codes', c.id, patch)).then(() => { patchLocal(S.codes, c.id, patch); render(); toast(patch.active ? 'Кодът ' + c.code + ' е пуснат отново' : 'Кодът ' + c.code + ' е спрян — вече не може да се използва'); });
+    }
+    else if (ds.cedit) codeDrawer(ds.cedit);
+    else if (ds.csave) saveCode(ds.csave);
+    else if (ds.cdel) { const c = S.codes.find(x => x.id === ds.cdel); if (c && confirm('Да изтрия ли кода ' + c.code + ' завинаги?')) guard(D.remove('discount_codes', c.id)).then(() => { S.codes = S.codes.filter(x => x.id !== c.id); closeDrawer(); render(); toast('Кодът е изтрит'); }); }
+    else if ('cxlsx' in ds) codesXlsx();
+    else if ('rvsetsave' in ds) saveRvSet();
   });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') closeDrawer();
     if (e.key === 'Enter' && e.target.matches && e.target.matches('tr.rowlink')) e.target.click();
   });
   document.addEventListener('change', e => {
+    if (e.target.id === 'codeSrc') { S.codeSrc = e.target.value; render(); return; }
     if (e.target.id !== 'osFrom' && e.target.id !== 'osTo') return;
     if (!$('#osFrom').value || !$('#osTo').value) return;
     S.ostat = { preset: 'custom', from: $('#osFrom').value, to: $('#osTo').value };
     render();
   });
   document.addEventListener('input', e => {
+    if (e.target.id === 'codeSearch') {
+      S.codeSearch = e.target.value; const pos = e.target.selectionStart; render();
+      const n = $('#codeSearch'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } return;
+    }
     if (e.target.id !== 'orderSearch') return;
     S.orderSearch = e.target.value;
     const pos = e.target.selectionStart;
@@ -1781,7 +1972,7 @@
 
   /* ====================================================================== рисуване */
   function render() {
-    const views = { home: viewHome, orders: viewOrders, ships: viewShips, subs: viewSubs, calendar: viewCalendar, messages: viewMessages, reviews: viewReviews, stats: viewStats, carts: viewCarts, products: viewProducts, plans: viewPlans };
+    const views = { home: viewHome, orders: viewOrders, ships: viewShips, subs: viewSubs, calendar: viewCalendar, messages: viewMessages, reviews: viewReviews, codes: viewCodes, stats: viewStats, carts: viewCarts, products: viewProducts, plans: viewPlans };
     $('#viewTitle').textContent = TITLES[S.view];
     $('#range').hidden = !(S.view === 'home' || S.view === 'stats' || S.view === 'carts');
     $$('#nav button').forEach(b => b.classList.toggle('active', b.dataset.view === S.view));

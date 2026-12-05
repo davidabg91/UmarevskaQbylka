@@ -345,3 +345,15 @@ tfoot th.num{text-align:right}
 .rev__photo{display:block;max-width:160px;max-height:160px;object-fit:cover;border-radius:12px;border:1px solid var(--line);margin:.6rem 0}
 .rev .field{margin-top:.7rem}
 .rev .note .linkbtn{font-size:inherit}
+
+/* кодове за отстъпка */
+.codes-new{margin-top:1rem;padding:.9rem 1rem;border-radius:14px;background:#f1f8f3;border:1px solid #cfe6d8}
+.codes-new ul{list-style:none;display:grid;gap:.3rem;max-height:260px;overflow:auto}
+.codes-new li{display:flex;align-items:center;justify-content:space-between;gap:1rem}
+.codes-new code{font:700 1rem ui-monospace,Consolas,monospace;letter-spacing:.06em;color:var(--ink)}
+table.codes td small{display:block}
+table.codes td .mono{white-space:nowrap}
+table.codes .linkbtn{font-size:.78rem;color:var(--green)}
+.items li.disc{color:var(--green)}
+.items li.disc .linkbtn{font-size:inherit}
+.disc-mini{display:block;font-size:.74rem;font-weight:700;color:var(--green)}

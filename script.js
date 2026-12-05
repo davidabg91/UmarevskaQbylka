@@ -572,6 +572,26 @@ const UM_DATA = window.UMData || { mode: 'off', insert: () => Promise.resolve({ 
 const UM_PHONE = '089 679 9117';
 const PICKUPS = ['с. Умаревци (обект 1)', 'с. Брестовец, Плевен (обект 2)', 'с. Калейца, на пътя за Троян (обект 3)'];
 const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/* код за отстъпка от линк (?kod=…): пази се, докато не се използва, и се прилага сам във формата за поръчка */
+const PROMO_KEY = 'um_promo_code';
+(function () {
+  try {
+    const q = new URLSearchParams(location.search), k = q.get('kod');
+    if (!k) return;
+    const code = String(k).toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 40);
+    q.delete('kod');
+    history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash);
+    if (!code) return;
+    localStorage.setItem(PROMO_KEY, code);
+    const n = document.createElement('div');
+    n.className = 'promo-toast'; n.setAttribute('role', 'status');
+    n.innerHTML = '<span>🎁</span><p><b>Кодът ' + escHtml(code) + ' е запазен.</b> Ще се приложи сам, когато завършите поръчката.</p><button type="button" aria-label="Затвори">✕</button>';
+    n.querySelector('button').addEventListener('click', () => n.remove());
+    document.body.appendChild(n);
+    setTimeout(() => n.classList.add('is-on'), 60);
+    setTimeout(() => { n.classList.remove('is-on'); setTimeout(() => n.remove(), 500); }, 9000);
+  } catch (e) {}
+})();
 const orderCode = () => 'UY-' + Math.random().toString(36).slice(2, 7).toUpperCase();
 
 /* --- куриери ---
@@ -725,8 +745,19 @@ function renderOrderForm() {
       <p>Оставете данни за връзка — ще ви се обадим за потвърждение.</p>
       <ul class="order-form__items">
         ${cart.map(i => `<li><span>${escHtml(i.name)} <small>${escHtml(i.meta.split(' · ')[0])} × ${i.qty}</small></span><b>${fmtNum(i.qty * i.unitPrice)} €</b></li>`).join('')}
-        <li class="order-form__sum"><span>Стоки</span><b>${fmtNum(snap.total)} €</b></li>
+        <li class="order-form__sum" data-sub><span>Стоки</span><b>${fmtNum(snap.total)} €</b></li>
+        <li class="order-form__disc" data-disc hidden><span>Отстъпка <small data-disc-code></small></span><b data-disc-amt></b></li>
+        <li class="order-form__sum" data-after hidden><span>Стоки с отстъпката</span><b data-after-amt></b></li>
       </ul>
+      <div class="promo" data-promo>
+        <button type="button" class="promo__open" data-promo-open aria-expanded="false"><span class="promo__ico" aria-hidden="true">%</span>Имате код за отстъпка?</button>
+        <div class="promo__row" data-promo-row hidden>
+          <input type="text" name="promo" placeholder="Въведете кода, напр. OTZIV-7KQ2MXP" aria-label="Код за отстъпка" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" />
+          <button type="button" class="btn btn--dark btn--sm" data-promo-apply>Приложи</button>
+        </div>
+        <div class="promo__ok" data-promo-ok hidden><span>✓</span><p><b data-promo-code></b><small data-promo-text></small></p><button type="button" class="promo__x" data-promo-remove>Махни</button></div>
+        <p class="promo__msg" data-promo-msg role="status" aria-live="polite"></p>
+      </div>
       <div class="sub-modal__row">
         <input type="text" name="name" placeholder="Име и фамилия" aria-label="Име и фамилия" autocomplete="name" minlength="2" maxlength="120" required />
         <input type="tel" name="phone" placeholder="Телефон" aria-label="Телефон" autocomplete="tel" minlength="5" maxlength="40" required />
@@ -785,6 +816,60 @@ function renderOrderForm() {
   const submitBtn = form.querySelector('button[type="submit"]');
   const block = n => form.querySelector('[data-block="' + n + '"]');
   const st = { token: 0, data: {}, cityMap: new Map(), addrCities: [], addrPick: null, addrAsked: false };
+
+  /* --- код за отстъпка: проверка в базата, отстъпката е от цената на продуктите (без доставката) --- */
+  const promo = { code: '', percent: 0, busy: false };
+  const pq = sel => form.querySelector(sel);
+  const discOf = () => promo.code ? Math.round(snap.total * promo.percent) / 100 : 0;
+  function paintPromo(msg, bad) {
+    const d = discOf(), on = !!promo.code;
+    pq('[data-disc]').hidden = pq('[data-after]').hidden = !on;
+    pq('[data-sub]').classList.toggle('is-struck', on);
+    if (on) {
+      pq('[data-disc-code]').textContent = promo.percent + '% · код ' + promo.code;
+      pq('[data-disc-amt]').textContent = '−' + fmtNum(d) + ' €';
+      pq('[data-after-amt]').textContent = fmtNum(snap.total - d) + ' €';
+      pq('[data-promo-code]').textContent = promo.code;
+      pq('[data-promo-text]').textContent = promo.percent + '% отстъпка — спестявате ' + fmtNum(d) + ' €';
+    }
+    pq('[data-total]').textContent = fmtNum(snap.total - d) + ' €';
+    pq('[data-promo-ok]').hidden = !on;
+    pq('[data-promo-open]').hidden = on || !pq('[data-promo-row]').hidden;
+    if (on) pq('[data-promo-row]').hidden = true;
+    const m = pq('[data-promo-msg]');
+    m.textContent = msg || ''; m.classList.toggle('is-bad', !!bad);
+  }
+  const PROMO_WHY = { used: 'Този код вече е използван — всеки код важи за една поръчка.', expired: 'Срокът на този код е изтекъл.', invalid: 'Няма такъв код. Проверете дали е написан правилно.' };
+  function applyPromo(raw, quiet) {
+    const code = window.UMData && UMData.normCode ? UMData.normCode(raw) : String(raw || '').toUpperCase().replace(/\s+/g, '');
+    if (!code) { if (!quiet) { paintPromo('Въведете кода за отстъпка.', true); pq('input[name="promo"]').focus(); } return; }
+    if (!window.UMData || !UMData.rpc || UMData.mode === 'off') { if (!quiet) paintPromo('Кодовете в момента не могат да се проверят. Напишете го в бележката — ще го приложим при потвърждението.', true); return; }
+    promo.busy = true; const btn = pq('[data-promo-apply]'); btn.disabled = true; btn.textContent = 'Проверка…';
+    UMData.rpc('um_check_discount', { p_code: code }).then(r => {
+      if (r && r.ok) {
+        promo.code = r.code; promo.percent = +r.percent;
+        try { localStorage.setItem(PROMO_KEY, r.code); } catch (e) {}
+        paintPromo('Кодът е приложен.');
+      } else {
+        promo.code = ''; promo.percent = 0;
+        if (quiet) { try { localStorage.removeItem(PROMO_KEY); } catch (e) {} paintPromo(); return; }
+        pq('[data-promo-row]').hidden = false; pq('[data-promo-open]').hidden = true;
+        paintPromo(PROMO_WHY[r && r.reason] || PROMO_WHY.invalid, true);
+      }
+    }).catch(() => { if (!quiet) paintPromo('Не успяхме да проверим кода. Опитайте пак след малко.', true); })
+      .finally(() => { promo.busy = false; btn.disabled = false; btn.textContent = 'Приложи'; });
+  }
+  pq('[data-promo-open]').addEventListener('click', e => {
+    e.currentTarget.hidden = true; pq('[data-promo-row]').hidden = false; pq('input[name="promo"]').focus();
+  });
+  pq('[data-promo-apply]').addEventListener('click', () => { if (!promo.busy) applyPromo(pq('input[name="promo"]').value); });
+  pq('input[name="promo"]').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (!promo.busy) applyPromo(e.target.value); } });
+  pq('[data-promo-remove]').addEventListener('click', () => {
+    promo.code = ''; promo.percent = 0; try { localStorage.removeItem(PROMO_KEY); } catch (e) {}
+    pq('input[name="promo"]').value = ''; paintPromo();
+  });
+  /* код от линк в имейл (?kod=…) или въведен преди — прилага се сам */
+  try { const saved = localStorage.getItem(PROMO_KEY); if (saved) { pq('input[name="promo"]').value = saved; applyPromo(saved, true); } } catch (e) {}
   const kgText = String(weight).replace('.', ',') + ' кг';
   const SHIP_TERMS = 'Доставката се плаща от вас на куриера при получаване и не е включена в сумата по-долу. Срок: до 24 часа след потвърждаване на поръчката.';
 
@@ -925,7 +1010,8 @@ function renderOrderForm() {
       weight_kg: weight,
       note: form.note.value.trim() || null,
       items: cart.map(i => ({ id: i.id, name: i.name, meta: i.meta, qty: i.qty, price: i.unitPrice })),
-      total: snap.total,
+      total: Math.round((snap.total - discOf()) * 100) / 100,
+      discount_code: promo.code || null,
       session_id: window.UMTrack && UMTrack.sid || null
     };
     err.hidden = true;
@@ -935,17 +1021,23 @@ function renderOrderForm() {
     UM_DATA.insert('orders', row).then(res => {
       if (!res.ok) {
         submitBtn.disabled = false; submitBtn.innerHTML = label;
-        err.textContent = 'Не успяхме да изпратим поръчката. Опитайте отново или се обадете на ' + UM_PHONE + '.';
+        if (/UM_DISCOUNT_INVALID/.test(res.message || '')) {      /* кодът е използван междувременно */
+          promo.code = ''; promo.percent = 0; try { localStorage.removeItem(PROMO_KEY); } catch (e) {}
+          paintPromo();
+          err.textContent = 'Кодът за отстъпка вече е използван или не е валиден, затова го махнахме. Натиснете отново бутона, за да поръчате без него.';
+        } else err.textContent = 'Не успяхме да изпратим поръчката. Опитайте отново или се обадете на ' + UM_PHONE + '.';
         err.hidden = false;
         return;
       }
-      if (window.UMTrack) UMTrack.event('order', code, { total: row.total, items: row.items.length, delivery: row.delivery, courier: row.courier, ship: row.delivery_price });
+      if (window.UMTrack) UMTrack.event('order', code, { total: row.total, items: row.items.length, delivery: row.delivery, courier: row.courier, ship: row.delivery_price, discount: row.discount_code ? promo.percent : 0 });
+      const saved = discOf();
+      if (row.discount_code) { try { localStorage.removeItem(PROMO_KEY); } catch (e) {} }
       cart = []; saveCart(); renderCart();
-      renderOrderDone(code);
+      renderOrderDone(code, row.discount_code ? { code: row.discount_code, saved } : null);
     });
   });
 }
-function renderOrderDone(code) {
+function renderOrderDone(code, disc) {
   orderPanel.classList.remove('modal__panel--form');
   orderPanel.innerHTML = `
     <div class="order-done">
@@ -953,6 +1045,7 @@ function renderOrderDone(code) {
       <h3>Благодарим за поръчката!</h3>
       <p>Получихме вашата заявка. Ще се свържем с вас за потвърждение и доставка.</p>
       ${code ? `<p class="order-done__code">Номер на поръчката: <strong>${escHtml(code)}</strong></p>` : ''}
+      ${disc ? `<p class="order-done__disc">Използвахте код <strong>${escHtml(disc.code)}</strong> — спестихте ${fmtNum(disc.saved)} €.</p>` : ''}
       <button class="btn btn--primary" id="orderOk">Продължи</button>
     </div>`;
   orderPanel.querySelector('#orderOk').addEventListener('click', () => closeModal(orderModal));

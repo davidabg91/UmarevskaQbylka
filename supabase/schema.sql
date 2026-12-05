@@ -625,3 +625,100 @@ select cron.schedule('review-invites', '0 7 * * *', $job$
     timeout_milliseconds := 60000
   );
 $job$);
+
+-- ============================================================================
+--  Кодове за отстъпка
+--  • Собственикът генерира кодове в панела („Кодове за отстъпка“) — с процент, бележка и срок по желание.
+--  • За всеки оставен отзив клиентът получава код (функцията reviews го създава и праща). Дали се дава и
+--    за колко процента решава собственикът в панела → site_settings 'review_voucher' {enabled, percent}.
+--  • Всеки код важи за ЕДНА поръчка. Базата сама проверява кода, смята отстъпката от продуктите
+--    и го маркира като използван — браузърът не може да си „измисли“ отстъпка.
+-- ============================================================================
+create table if not exists public.discount_codes (
+  id            uuid primary key default gen_random_uuid(),
+  created_at    timestamptz not null default now(),
+  code          text not null unique check (code ~ '^[A-Z0-9][A-Z0-9-]{3,31}$'),
+  percent       int  not null check (percent between 1 and 90),
+  source        text not null default 'admin' check (source in ('admin', 'review')),
+  note          text check (char_length(note) <= 200),
+  order_id      uuid references public.orders (id) on delete set null,     -- за отзив: поръчката, за която е оставен отзивът
+  review_id     uuid references public.reviews (id) on delete set null,
+  expires_at    timestamptz,
+  active        boolean not null default true,
+  used_at       timestamptz,
+  used_order_id uuid references public.orders (id) on delete set null,
+  emailed_at    timestamptz                                               -- кога е пратен по имейл (кодовете за отзив)
+);
+create unique index if not exists discount_codes_review_order on public.discount_codes (order_id) where source = 'review';
+create index if not exists discount_codes_used_order on public.discount_codes (used_order_id);
+
+alter table public.discount_codes enable row level security;
+drop policy if exists "admin all discount_codes" on public.discount_codes;
+create policy "admin all discount_codes" on public.discount_codes
+  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+revoke all on public.discount_codes from anon;
+
+alter table public.orders
+  add column if not exists subtotal         numeric(10,2),   -- продуктите преди отстъпката
+  add column if not exists discount_code    text check (char_length(discount_code) <= 40),
+  add column if not exists discount_percent int,
+  add column if not exists discount_amount  numeric(10,2);
+
+-- нормализиране: главни букви, без интервали, кирилица → латиница (О→O, А→A …)
+create or replace function public.um_norm_code(p text)
+returns text language sql immutable set search_path = public as $$
+  select regexp_replace(translate(upper(coalesce(p, '')), 'АВЕКМНОРСТХУ', 'ABEKMHOPCTXY'), '\s+', '', 'g')
+$$;
+
+-- проверка от формата за поръчка (връща само дали важи и процента)
+create or replace function public.um_check_discount(p_code text)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare c public.discount_codes;
+begin
+  select * into c from public.discount_codes where code = public.um_norm_code(p_code);
+  if not found or not c.active then return jsonb_build_object('ok', false, 'reason', 'invalid'); end if;
+  if c.used_at is not null then return jsonb_build_object('ok', false, 'reason', 'used'); end if;
+  if c.expires_at is not null and c.expires_at < now() then return jsonb_build_object('ok', false, 'reason', 'expired'); end if;
+  return jsonb_build_object('ok', true, 'code', c.code, 'percent', c.percent);
+end $$;
+revoke all on function public.um_check_discount(text) from public;
+grant execute on function public.um_check_discount(text) to anon, authenticated;
+
+-- при нова поръчка: сумата се смята в базата, кодът се проверява и заключва
+create or replace function public.um_order_discount()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare c public.discount_codes; sub numeric;
+begin
+  select coalesce(sum(coalesce((i->>'qty')::numeric, 0) * coalesce((i->>'price')::numeric, 0)), 0) into sub
+    from jsonb_array_elements(case when jsonb_typeof(new.items) = 'array' then new.items else '[]'::jsonb end) i;
+  new.subtotal := round(sub, 2);
+  new.discount_percent := null; new.discount_amount := null;
+  if public.um_norm_code(new.discount_code) = '' then new.discount_code := null; return new; end if;
+  select * into c from public.discount_codes where code = public.um_norm_code(new.discount_code) for update;
+  if not found or not c.active or c.used_at is not null or (c.expires_at is not null and c.expires_at < now()) then
+    raise exception 'UM_DISCOUNT_INVALID' using errcode = 'P0001', hint = 'Кодът за отстъпка не е валиден или вече е използван.';
+  end if;
+  new.discount_code := c.code;
+  new.discount_percent := c.percent;
+  new.discount_amount := round(new.subtotal * c.percent / 100.0, 2);
+  new.total := new.subtotal - new.discount_amount;
+  return new;
+end $$;
+drop trigger if exists um_order_discount on public.orders;
+create trigger um_order_discount before insert on public.orders for each row execute function public.um_order_discount();
+
+-- след записа: кодът става използван (тук поръчката вече съществува)
+create or replace function public.um_order_discount_used()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.discount_code is not null then
+    update public.discount_codes set used_at = now(), used_order_id = new.id where code = new.discount_code and used_at is null;
+  end if;
+  return new;
+end $$;
+drop trigger if exists um_order_discount_used on public.orders;
+create trigger um_order_discount_used after insert on public.orders for each row execute function public.um_order_discount_used();
+
+-- настройка по подразбиране за ваучера за отзив (собственикът я сменя от панела)
+insert into public.site_settings (key, value) values ('review_voucher', '{"enabled": true, "percent": 5}')
+  on conflict (key) do nothing;

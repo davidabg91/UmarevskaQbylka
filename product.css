@@ -117,6 +117,25 @@
 .rv-link{border:0;background:none;padding:0;font:700 .9rem var(--font-b);color:var(--green);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .rv-err{padding:.7rem .9rem;border-radius:12px;background:#fbe9e9;color:var(--red-dk);font-size:.9rem;font-weight:600}
 .rv-others{list-style:none;display:grid;gap:.4rem}
+/* отстъпка за отзив: бележка във формата и ваучерът след изпращане */
+.rv-gift{display:flex;align-items:center;gap:.75rem;padding:.7rem .85rem;border-radius:14px;background:#fff6dc;border:1px solid #f1dc9c;font-size:.88rem;line-height:1.45;color:#473f37}
+.rv-gift__pc{flex:none;display:grid;place-items:center;width:2.6rem;height:2.6rem;border-radius:50%;background:var(--gold);font:700 .95rem var(--font-d);color:var(--ink)}
+.rv-gift b{color:var(--ink)}
+.rv-voucher{position:relative;display:flex;flex-direction:column;align-items:center;gap:.45rem;margin:.2rem 0 .4rem;padding:1.3rem 1.1rem 1.1rem;text-align:center;
+  background:#fff;border:2px dashed var(--red);border-radius:18px;box-shadow:var(--shadow-sm)}
+.rv-voucher::before,.rv-voucher::after{content:"";position:absolute;top:50%;width:18px;height:18px;margin-top:-9px;border-radius:50%;background:var(--cream);border:2px dashed var(--red)}
+.rv-voucher::before{left:-11px;clip-path:inset(0 0 0 50%)}
+.rv-voucher::after{right:-11px;clip-path:inset(0 50% 0 0)}
+.rv-voucher__k{font-size:.72rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--red)}
+.rv-voucher__pc{font:700 2.9rem/1 var(--font-d);color:var(--red)}
+.rv-voucher__sub{font-size:.9rem;font-weight:600;color:var(--muted)}
+.rv-voucher__code{display:inline-flex;align-items:center;gap:.7rem;margin:.35rem 0 .2rem;padding:.55rem .6rem .55rem 1rem;border:1.5px solid var(--line);border-radius:12px;background:var(--cream);cursor:pointer;transition:border-color .15s}
+.rv-voucher__code:hover,.rv-voucher__code:focus-visible{border-color:var(--green);outline:none}
+.rv-voucher__code code{font:700 1.15rem/1 ui-monospace,Consolas,monospace;letter-spacing:.08em;color:var(--ink);user-select:all}
+.rv-voucher__code span{padding:.35rem .65rem;border-radius:8px;background:var(--green);color:#fff;font:700 .78rem var(--font-b)}
+.rv-voucher__how{align-self:stretch;margin:.3rem 0 .4rem;padding-left:1.2rem;text-align:left;font-size:.85rem;line-height:1.5;color:#473f37}
+.rv-voucher__how li+li{margin-top:.2rem}
+.rv-voucher small{font-size:.78rem;color:var(--muted)}
 .rv-others a{display:inline-flex;align-items:center;gap:.4rem;font-weight:700;color:var(--green)}
 
 .rv-how{font-size:.88rem;color:#473f37}

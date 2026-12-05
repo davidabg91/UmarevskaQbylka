@@ -17,7 +17,8 @@
   var MONTHS = ['януари', 'февруари', 'март', 'април', 'май', 'юни', 'юли', 'август', 'септември', 'октомври', 'ноември', 'декември'];
 
   var S = { pid: '', name: '', list: [], loaded: false, shown: PER, sort: 'new', only: 0,
-    step: '', phone: '', buyer: null, rating: 0, body: '', author: '', photo: '', dropPhoto: false, busy: false, err: '', sent: null };
+    step: '', phone: '', buyer: null, rating: 0, body: '', author: '', photo: '', dropPhoto: false, busy: false, err: '', sent: null,
+    gift: 0 };   /* % отстъпка за отзив (0 = собственикът е изключил ваучерите) — от site_settings.review_voucher */
 
   /* личният линк от имейла: пази се за сесията и се маха от адреса */
   var TOKEN = '', FRESH = false;   /* FRESH: току-що дошъл от линка → формата се отваря сама */
@@ -51,6 +52,16 @@
         if (!r.ok || j.error) throw new Error(j.error || 'Възникна грешка. Опитайте пак след малко.');
         return j;
       }); }, function () { throw new Error('Няма връзка. Проверете интернета и опитайте пак.'); });
+  }
+  function loadGift() {
+    if (!D || !D.publicSelect || D.mode === 'off') return Promise.resolve(0);
+    return D.publicSelect('site_settings', { filters: [['key', 'eq', 'review_voucher']], order: 'key.asc' })
+      .then(function (rows) {
+        var v = (rows && rows[0] && rows[0].value) || (DEMO ? { enabled: true, percent: 5 } : null);
+        if (!v || v.enabled === false) return 0;
+        var pc = Math.round(+v.percent || 0);
+        return pc >= 1 && pc <= 90 ? pc : 0;
+      }).catch(function () { return 0; });
   }
   function load() {
     if (!D || !D.publicSelect || D.mode === 'off') return Promise.resolve([]);
@@ -111,6 +122,7 @@
     return '<details class="rv-how"><summary>Как проверяваме отзивите</summary>'
       + '<p>Отзив може да остави само клиент с <b>доставена поръчка на този продукт</b>. Проверяваме го по телефона, с който е поръчал, или по личния линк, който изпращаме по имейл след доставката. Затова всеки отзив е отбелязан „Потвърдена покупка“.</p>'
       + '<p>Една поръчка дава право на един отзив за продукт — клиентът може да го редактира, но не и да пише нов. Преди публикуване прочитаме всеки отзив и махаме само обидно съдържание, реклама и лични данни. Не крием отзиви заради ниска оценка.</p>'
+      + (S.gift ? '<p><b>За всеки отзив клиентът получава код за ' + S.gift + '% отстъпка</b> за следващата поръчка — независимо от оценката. Отстъпката не зависи от това какво пише клиентът и не влияе дали отзивът ще бъде публикуван.</p>' : '')
       + '<p>Публикуват се само оценката, текстът, името, което клиентът е избрал, снимката (ако има) и месецът на покупката. Повече в <a href="poveritelnost.html#otzivi">Политиката за поверителност</a>.</p></details>';
   }
   function itemHtml(r) {
@@ -157,6 +169,7 @@
       var b = S.buyer || {}, old = b.review;
       return '<form class="rv-form" data-form="review" novalidate><h3>' + (b.first ? 'Здравейте, ' + esc(b.first) + '!' : 'Вашият отзив') + '</h3>'
         + '<p class="rv-verified"><svg class="ico" aria-hidden="true"><use href="#i-shield"/></svg>Потвърдена покупка' + (b.purchased_on ? ' от ' + dateBg(b.purchased_on) : '') + '</p>'
+        + (old || !S.gift ? '' : '<p class="rv-gift"><span class="rv-gift__pc" aria-hidden="true">' + S.gift + '%</span><span>Оставете отзив и получете <b>код за ' + S.gift + '% отстъпка</b> за следващата поръчка — за всеки отзив, независимо от оценката.</span></p>')
         + (old ? '<p class="rv-hint">Вече сте оценили този продукт' + (old.status === 'approved' ? '' : ' (отзивът чака преглед)') + '. Можете да го редактирате — промененият отзив пак минава през преглед.</p>' : '')
         + '<div class="rv-field"><span>Оценка</span>' + pickHtml() + '</div>'
         + '<label class="rv-field"><span>Вашето мнение <small>по желание</small></span><textarea name="body" rows="5" maxlength="2000" placeholder="Какъв беше вкусът, свежестта, опаковката, доставката?">' + esc(S.body) + '</textarea></label>'
@@ -167,18 +180,34 @@
             + '<label class="rv-file"><input type="file" accept="image/*" data-photo><span>' + (old && old.photo_url && !S.dropPhoto ? 'Смени снимката' : 'Добави снимка') + '</span></label>')
         + '</div>'
         + err + '<div class="rv-actions"><button class="btn btn--primary btn--sm"' + dis + '>' + (S.busy ? 'Изпращаме…' : (old ? 'Запази промените' : 'Изпрати отзива')) + '</button><button type="button" class="rv-link" data-close>Отказ</button></div>'
-        + '<p class="rv-fine">Отзивът се публикува след като го прегледаме — обикновено до ден.</p></form>';
+        + '<p class="rv-fine">Отзивът се публикува след като го прегледаме — обикновено до ден.' + (old || !S.gift ? '' : ' След изпращане получавате код за ' + S.gift + '% отстъпка.') + '</p></form>';
     }
     if (S.step === 'done') {
       var others = (S.buyer && S.buyer.others) || [];
       return '<div class="rv-form rv-done" role="status"><h3>Благодарим ви!</h3><p>' + (S.sent && S.sent.edited ? 'Промените са запазени' : 'Отзивът ви е изпратен')
         + ' и ще се появи тук след като го прегледаме.</p>'
+        + voucherHtml(S.sent && S.sent.voucher)
         + (others.length ? '<p class="rv-hint">Оценете и другите продукти от поръчката си:</p><ul class="rv-others">' + others.map(function (o) {
           return '<li><a href="' + esc(o.url) + '">' + esc(o.name) + ' <svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></a></li>';
         }).join('') + '</ul>' : '')
         + '</div>';
     }
     return '<button type="button" class="btn btn--primary rv-write" data-write>Напишете отзив <svg class="ico"><use href="#i-arrow"/></svg></button>';
+  }
+
+  /* ваучерът за отстъпка след отзив: код за копиране, линк към магазина и как се ползва */
+  function voucherHtml(v) {
+    if (!v || !v.code) return '';
+    if (v.used) return '<p class="rv-hint">Кодът за отстъпка към тази поръчка (' + esc(v.code) + ') вече е използван.</p>';
+    return '<div class="rv-voucher">'
+      + '<span class="rv-voucher__k">Вашият ваучер</span>'
+      + '<b class="rv-voucher__pc">−' + esc(v.percent) + '%</b>'
+      + '<span class="rv-voucher__sub">отстъпка за следващата ви поръчка</span>'
+      + '<button type="button" class="rv-voucher__code" data-copy-code="' + esc(v.code) + '" aria-label="Копирай кода ' + esc(v.code) + '"><code>' + esc(v.code) + '</code><span data-copy-label>Копирай</span></button>'
+      + '<ol class="rv-voucher__how"><li>Натиснете „Копирай“ или запомнете кода.</li><li>Във формата за поръчка натиснете „Имате код за отстъпка?“, поставете кода и натиснете „Приложи“.</li><li>Отстъпката се приспада от цената на продуктите.</li></ol>'
+      + '<a class="btn btn--primary btn--sm" href="index.html?kod=' + encodeURIComponent(v.code) + '#shop">Пазарувайте с отстъпката</a>'
+      + '<small>' + (v.emailed ? 'Изпратихме кода и на имейла ви. ' : '') + 'Важи за една поръчка, без доставката.</small>'
+      + '</div>';
   }
 
   function render() {
@@ -250,6 +279,14 @@
   sec.addEventListener('click', function (e) {
     var t = e.target;
     if (t.closest('[data-write]')) return start();
+    var cp = t.closest('[data-copy-code]');
+    if (cp) {
+      var code = cp.getAttribute('data-copy-code'), lab = cp.querySelector('[data-copy-label]');
+      try { localStorage.setItem('um_promo_code', code); } catch (x) {}   /* и така ще се приложи сам при поръчка */
+      var done = function () { if (lab) { lab.textContent = 'Копирано ✓'; setTimeout(function () { lab.textContent = 'Копирай'; }, 2200); } };
+      if (navigator.clipboard) navigator.clipboard.writeText(code).then(done, done); else done();
+      return;
+    }
     if (t.closest('[data-close]')) { S.step = ''; S.err = ''; return renderBox(); }
     var rate = t.closest('[data-rate]');
     if (rate) { S.rating = +rate.dataset.rate; S.err = ''; var form = rate.closest('form'); if (form) { S.body = form.body.value; S.author = form.author.value; } return renderBox('[data-rate="' + S.rating + '"]'); }
@@ -289,7 +326,8 @@
     if (!id || id === S.pid) { badge(); return; }
     S.pid = String(id);
     S.name = name || ((root.querySelector('.product__title') || {}).textContent || 'този продукт').trim();
-    load().then(function (rows) {
+    Promise.all([load(), loadGift()]).then(function (res) {
+      var rows = res[0]; S.gift = res[1];
       S.list = (rows || []).filter(function (r) { return String(r.product_id) === S.pid; });
       S.loaded = true;
       render(); badge(); patchSchema();
@@ -317,7 +355,7 @@
       if (b.photo) row.photo_url = b.photo; else if (b.remove_photo) row.photo_url = null;
       if (!mine) rows.unshift(row);
       try { localStorage.setItem(KEYD, JSON.stringify(rows)); } catch (e) {}
-      return { ok: true, saved: true, edited: !!mine };
+      return { ok: true, saved: true, edited: !!mine, voucher: S.gift ? { code: 'OTZIV-DEMO5KQ', percent: S.gift, used: false, emailed: false } : null };
     });
   }
 })();

@@ -34,6 +34,33 @@
     }
   }
 
+  /* кодове за отстъпка в демо режима (в базата това правят um_check_discount и тригерът на поръчките) */
+  function normCode(c) {
+    var map = { 'А': 'A', 'В': 'B', 'Е': 'E', 'К': 'K', 'М': 'M', 'Н': 'H', 'О': 'O', 'Р': 'P', 'С': 'C', 'Т': 'T', 'Х': 'X', 'У': 'Y' };
+    return String(c || '').toUpperCase().replace(/[АВЕКМНОРСТХУ]/g, function (x) { return map[x]; }).replace(/\s+/g, '');
+  }
+  function demoCheck(code) {
+    var c = demoRead('discount_codes').filter(function (x) { return x.code === normCode(code); })[0];
+    if (!c || c.active === false) return { ok: false, reason: 'invalid' };
+    if (c.used_at) return { ok: false, reason: 'used' };
+    if (c.expires_at && new Date(c.expires_at) < new Date()) return { ok: false, reason: 'expired' };
+    return { ok: true, code: c.code, percent: c.percent };
+  }
+  function demoOrderDiscount(r) {
+    var sub = (r.items || []).reduce(function (a, i) { return a + (+i.qty || 0) * (+i.price || 0); }, 0);
+    r.subtotal = Math.round(sub * 100) / 100; r.discount_percent = null; r.discount_amount = null;
+    if (!normCode(r.discount_code)) { r.discount_code = null; return true; }
+    var chk = demoCheck(r.discount_code);
+    if (!chk.ok) return false;
+    r.discount_code = chk.code; r.discount_percent = chk.percent;
+    r.discount_amount = Math.round(r.subtotal * chk.percent) / 100;
+    r.total = Math.round((r.subtotal - r.discount_amount) * 100) / 100;
+    var codes = demoRead('discount_codes');
+    codes.forEach(function (c) { if (c.code === chk.code) { c.used_at = new Date().toISOString(); c.used_order_id = r.id; } });
+    demoWrite('discount_codes', codes);
+    return true;
+  }
+
   /* ---------- supabase (REST) ---------- */
   function headers(token, extra) {
     var h = { 'apikey': KEY, 'Content-Type': 'application/json' };
@@ -90,6 +117,7 @@
         for (var k in row) r[k] = row[k];
         if (!r.id) r.id = uid();
         if (!r.created_at) r.created_at = new Date().toISOString();
+        if (table === 'orders' && !demoOrderDiscount(r)) return Promise.resolve({ ok: false, error: 'HTTP 400', message: 'UM_DISCOUNT_INVALID' });
         rows.push(r); demoWrite(table, rows);
         return Promise.resolve({ ok: true });
       }
@@ -98,9 +126,26 @@
           method: 'POST', headers: headers(token, { Prefer: 'return=minimal' }),
           body: JSON.stringify(row), keepalive: !!(opts && opts.keepalive)
         });
-      }).then(function (r) { return r.ok ? { ok: true } : { ok: false, error: 'HTTP ' + r.status }; })
-        .catch(function (e) { return { ok: false, error: String(e && e.message || e) }; });
+      }).then(function (r) {
+        if (r.ok) return { ok: true };
+        return r.text().then(function (t) {
+          var m = ''; try { m = JSON.parse(t).message || ''; } catch (e) {}
+          return { ok: false, error: 'HTTP ' + r.status, message: m };
+        }, function () { return { ok: false, error: 'HTTP ' + r.status }; });
+      }).catch(function (e) { return { ok: false, error: String(e && e.message || e) }; });
     },
+
+    /* публично: функция в базата (напр. проверка на код за отстъпка) */
+    rpc: function (name, args) {
+      if (mode === 'off') return Promise.reject(new Error('not-configured'));
+      if (mode === 'demo') {
+        if (name === 'um_check_discount') return Promise.resolve(demoCheck(args && args.p_code));
+        return Promise.reject(new Error('demo'));
+      }
+      return fetch(BASE + '/rest/v1/rpc/' + name, { method: 'POST', headers: headers(), body: JSON.stringify(args || {}) })
+        .then(function (r) { return r.ok ? r.json() : fail(r); });
+    },
+    normCode: normCode,
 
     /* --- вход на собственика --- */
     signIn: function (email, password) {
@@ -183,7 +228,11 @@
 
     /* админ: запис, който изисква вход (напр. отметка „изпратено“) */
     adminInsert: function (table, row) {
-      if (mode === 'demo') return API.insert(table, row).then(function () { return true; });
+      if (mode === 'demo') {
+        if (Array.isArray(row)) return Promise.all(row.map(function (x) { return API.insert(table, x); })).then(function () { return true; });
+        if (table === 'discount_codes' && demoRead(table).some(function (x) { return x.code === row.code; })) return Promise.reject(new Error('duplicate key value violates unique constraint'));
+        return API.insert(table, row).then(function () { return true; });
+      }
       return authed(function (s) {
         return fetch(BASE + '/rest/v1/' + table, {
           method: 'POST', headers: headers(s.access_token, { Prefer: 'return=minimal' }), body: JSON.stringify(row)
