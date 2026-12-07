@@ -46,7 +46,10 @@ async function isAdmin(req: Request) {
 // ---------------------------------------------------------------- настройки
 type Settings = {
   sender: { name: string; contact: string; phone: string; email: string };
-  econt: { demo: boolean; from: "office" | "address"; office: string; officeName: string; city: string; postCode: string; address: string };
+  econt: {
+    demo: boolean; from: "office" | "address"; office: string; officeName: string; city: string; postCode: string; address: string;
+    payout: string; payoutName: string;      // споразумение за изплащане на наложения платеж ("" = по подразбиране в Еконт)
+  };
   speedy: { from: "office" | "address"; office: string; officeName: string; service: number };
   pigeon: { from: "office" | "address"; office: string; officeName: string; city: string; length: number; width: number; height: number };
   contents: string;
@@ -56,7 +59,7 @@ type Settings = {
 };
 const DEFAULTS: Settings = {
   sender: { name: "", contact: "", phone: "", email: "" },
-  econt: { demo: true, from: "office", office: "", officeName: "", city: "", postCode: "", address: "" },
+  econt: { demo: true, from: "office", office: "", officeName: "", city: "", postCode: "", address: "", payout: "", payoutName: "" },
   speedy: { from: "office", office: "", officeName: "", service: 505 },
   pigeon: { from: "office", office: "", officeName: "", city: "", length: 40, width: 30, height: 25 },
   contents: "Ябълки",
@@ -89,6 +92,7 @@ function cleanSettings(x: any): Settings {
     econt: {
       demo: !!x?.econt?.demo, from: from(x?.econt?.from), office: cut(x?.econt?.office, 20), officeName: cut(x?.econt?.officeName, 200),
       city: cut(x?.econt?.city, 120), postCode: cut(x?.econt?.postCode, 10), address: cut(x?.econt?.address, 300),
+      payout: cut(x?.econt?.payout, 40), payoutName: cut(x?.econt?.payout, 40) ? cut(x?.econt?.payoutName, 200) : "",
     },
     speedy: {
       from: from(x?.speedy?.from), office: cut(x?.speedy?.office, 20), officeName: cut(x?.speedy?.officeName, 200),
@@ -126,6 +130,25 @@ async function conn(courier: string, env?: "live" | "demo"): Promise<C.Conn> {
   return { courier: courier as C.Courier, demo: false, creds: a.creds! };
 }
 const masked = (u: string) => (u.length <= 3 ? u[0] + "…" : u.length > 14 ? u.slice(0, 8) + "…" + u.slice(-3) : u.slice(0, 2) + "…" + u.slice(-1));
+
+// ---------------------------------------------------------------- изплащане на наложения платеж (Еконт)
+/* Споразуменията се четат от профила в Еконт и се пазят тук (без цялата банкова сметка), за да излизат веднага в панела. */
+type Payouts = { v: number; at: number; list: C.Payout[] };
+const PAYOUTS_V = 2;       // 2: с името на клиента по споразумението
+async function keepPayouts(list: C.Payout[]): Promise<Payouts> {
+  const v = { v: PAYOUTS_V, at: Date.now(), list };
+  await setPriv("econt_payouts", JSON.stringify(v));
+  return v;
+}
+async function econtPayouts(maxAge: number): Promise<Payouts | null> {
+  try {
+    const v = JSON.parse((await priv("econt_payouts")) || "null");
+    if (v?.v === PAYOUTS_V && v.at && Array.isArray(v.list) && Date.now() - v.at < maxAge) return v;
+  } catch (_e) { /* */ }
+  const a = await storedAccount("econt");
+  if (!a.creds) return null;
+  return await keepPayouts(await C.econtPayouts({ courier: "econt", demo: false, creds: a.creds }));
+}
 
 // ---------------------------------------------------------------- офисите на Pigeon
 /* Менюто с офиси идва от сайта на Pigeon и носи номера от там (code); API-то иска вътрешния им номер (id).
@@ -201,6 +224,12 @@ async function buildJob(order: any, f: any): Promise<{ job: C.Job; env: "live" |
     payAfterAccept: f?.payAfterAccept == null ? s.payAfterAccept : !!f.payAfterAccept,
     service: s.speedy.service,
   };
+  /* в тестов режим акаунтът е на Еконт, не на собственика — неговото споразумение там не важи */
+  if (courier === "econt" && !c.demo && cod > 0 && s.econt.payout) {
+    job.payout = s.econt.payout;
+    const known = (await econtPayouts(24 * 3600000).catch(() => null))?.list.find((p) => p.num === s.econt.payout);
+    if (known?.client) job.payoutClient = known.client;
+  }
   if (courier === "pigeon") {
     job.box = { length: cm(f?.length, s.pigeon.length), width: cm(f?.width, s.pigeon.width), height: cm(f?.height, s.pigeon.height) };
     if (job.sender.kind === "office") {
@@ -269,12 +298,17 @@ const ACTIONS: Record<string, (x: Ctx) => Promise<unknown>> = {
       const a = await storedAccount(c);
       accounts[c] = { set: !!a.creds, source: a.source, user: a.creds ? masked(a.creds.user) : null };
     }
-    return { settings: await getSettings(), accounts };
+    let payouts: unknown = { list: [], at: null };
+    try { payouts = (await econtPayouts(3600000)) || payouts; }
+    catch (e) { payouts = { list: [], at: null, error: String((e as Error)?.message ?? e) }; }
+    return { settings: await getSettings(), accounts, econtPayouts: payouts };
   },
 
   async save_settings({ body }) {
     const s = cleanSettings(body.settings);
-    if (!body.settings?.pigeon) s.pigeon = (await getSettings()).pigeon;   // стара отворена страница на панела не знае за Pigeon
+    const old = await getSettings();
+    if (!body.settings?.pigeon) s.pigeon = old.pigeon;   // стара отворена страница на панела не знае за Pigeon
+    if (body.settings?.econt?.payout === undefined) { s.econt.payout = old.econt.payout; s.econt.payoutName = old.econt.payoutName; }   // …нито за изплащането
     await setPriv("courier_settings", JSON.stringify(s));
     return { settings: s };
   },
@@ -288,6 +322,7 @@ const ACTIONS: Record<string, (x: Ctx) => Promise<unknown>> = {
     const user = courier === "pigeon" ? tidy(body.user, 120) : cut(body.user, 120), pass = tidy(body.pass, 200);
     if (!user && !pass) {
       await sb.from("app_private").delete().eq("key", "courier_account_" + courier);
+      if (courier === "econt") await sb.from("app_private").delete().eq("key", "econt_payouts");
       return { removed: true };
     }
     if (!user || !pass) bad(courier === "pigeon" ? "Въведете и API ключа, и API секрета." : "Въведете и потребител, и парола.");
@@ -295,8 +330,10 @@ const ACTIONS: Record<string, (x: Ctx) => Promise<unknown>> = {
     await setPriv("courier_account_" + courier, JSON.stringify({ user, pass }));
     if (courier === "pigeon") await sb.from("app_private").delete().eq("key", "pigeon_offices");   // друг акаунт → списъкът се тегли наново
     if (courier === "econt") {
+      await keepPayouts(acc.payouts || []);
       const s = await getSettings();
       s.econt.demo = false;                    // истински акаунт → истински товарителници
+      if (s.econt.payout && !(acc.payouts || []).some((p) => p.num === s.econt.payout)) { s.econt.payout = ""; s.econt.payoutName = ""; }   // друг акаунт → друго споразумение
       await setPriv("courier_settings", JSON.stringify(s));
     }
     return { account: acc };
@@ -304,7 +341,9 @@ const ACTIONS: Record<string, (x: Ctx) => Promise<unknown>> = {
 
   async test({ body }) {
     const c = await conn(String(body.courier));
-    return { account: await C.account(c), demo: !!c.demo };
+    const account = await C.account(c);
+    if (c.courier === "econt" && !c.demo) await keepPayouts(account.payouts || []);
+    return { account, demo: !!c.demo };
   },
 
   async quote({ body }) {
@@ -390,6 +429,7 @@ const ACTIONS: Record<string, (x: Ctx) => Promise<unknown>> = {
       const gap = admin ? 2 * 60000 : 20 * 60000;
       if (last && Date.now() - Date.parse(last) < gap) return { skipped: "обновено скоро", at: last, updated: [] };
       await setPriv("shipments_tracked_at", new Date().toISOString());
+      await econtPayouts(24 * 3600000).catch(() => null);   // списъкът със споразумения да е пресен и без отворен панел
     }
     const { data: rows } = await q.limit(500);
     return await refresh(rows || []);

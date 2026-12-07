@@ -1440,6 +1440,9 @@
         <p class="note">Размерите са на един пакет. При автомат пратката трябва да се събира в клетка — ако Pigeon откаже, пробвайте с офис.</p>` : ''}
       <label class="field">Съдържание<input id="lbContents" value="${esc(L.contents)}" maxlength="100" /></label>
       <label class="check"><input type="checkbox" id="lbPay"${L.pay ? ' checked' : ''} /> Преглед преди плащане</label>
+      ${L.courier === 'econt' && cfg && !demo ? `<p class="note">Наложеният платеж се изплаща: ${cfg.settings.econt.payout
+        ? '<b>' + esc(cfg.settings.econt.payoutName || 'по споразумение № ' + cfg.settings.econt.payout) + '</b>'
+        : 'както е по подразбиране в Еконт (без споразумение). За превод по банка изберете споразумение в <button class="linkbtn" data-scfg>Настройки на куриерите</button>.'}</p>` : ''}
       ${demo ? '<p class="demo-note">Еконт е в <b>тестов режим</b> — товарителницата ще е пробна, не истинска. Сменя се в <button class="linkbtn" data-scfg>Настройки на куриерите</button>.</p>' : ''}
       ${noAcc ? `<p class="demo-note">Няма въведен акаунт за ${esc(COURIER[L.courier])}. Въведете го в <button class="linkbtn" data-scfg>Настройки на куриерите</button>.</p>` : ''}
       ${noSender ? '<p class="demo-note">Липсват име и телефон на подателя — попълнете ги в <button class="linkbtn" data-scfg>Настройки на куриерите</button>.</p>' : ''}
@@ -1663,6 +1666,25 @@
     const a = S.courierCfg.accounts[c] || {};
     return a.set ? `Свързан акаунт: <b>${esc(a.user)}</b>${a.source === 'env' ? ' (от тайните на функцията в Supabase)' : ''}` : 'Няма въведен акаунт.';
   }
+  /* Еконт: по кое споразумение се изплаща наложеният платеж (списъкът идва от профила в Еконт) */
+  function payoutOptions(cur) {
+    const list = (S.courierCfg.econtPayouts || {}).list || [], E = S.courierCfg.settings.econt;
+    const known = list.some(p => p.num === cur);
+    return `<option value="">Без споразумение — както е по подразбиране в Еконт</option>`
+      + (cur && !known ? `<option value="${esc(cur)}" selected>${esc(E.payoutName || 'Споразумение № ' + cur)}</option>` : '')
+      + list.map(p => `<option value="${esc(p.num)}"${p.num === cur ? ' selected' : ''}>${esc(p.text)}</option>`).join('');
+  }
+  function payoutNote() {
+    const po = S.courierCfg.econtPayouts || {}, list = po.list || [];
+    if (!(S.courierCfg.accounts.econt || {}).set) return 'Списъкът със споразумения излиза, след като въведете акаунта си в e-Econt.';
+    if (po.error) return 'Списъкът със споразумения не се зареди: ' + esc(po.error) + ' Натиснете „Провери връзката“.';
+    if (!list.length) return 'В профила ви в Еконт няма споразумение за изплащане на наложен платеж. Сключете го в офис на Еконт или в e-Econt (по банков път) и натиснете „Провери връзката“.';
+    const sel = $('#cfEPayout'), cur = sel ? sel.value : S.courierCfg.settings.econt.payout, hit = list.find(p => p.num === cur);
+    const name = $('#cfName') ? val('cfName') : S.courierCfg.settings.sender.name;
+    const other = hit && hit.client && hit.client.toLowerCase() !== String(name || '').trim().toLowerCase();
+    return 'Изберете споразумението, по което Еконт да ви превежда парите (напр. по банка), и запазете. Товарителниците излизат направо с него и няма да ги поправят в офиса. В тестов режим не се прилага.'
+      + (other ? ' По това споразумение подателят в Еконт е <b>' + esc(hit.client) + '</b> — товарителниците на Еконт ще излизат с това име, иначе Еконт ги отказва.' : '');
+  }
   function paintCfg() {
     const st = S.courierCfg.settings, E = st.econt, P = st.speedy, G = st.pigeon || {};
     const fromSel = (id, v, addrLabel) => `<label class="field">Изпращам от<select id="${id}" data-fromsel><option value="office"${v === 'office' ? ' selected' : ''}>Офис на куриера (занасям пратките)</option><option value="address"${v === 'address' ? ' selected' : ''}>${addrLabel}</option></select></label>`;
@@ -1688,6 +1710,8 @@
         <div data-from="cfEFrom:address"><div class="fields2"><label class="field">Населено място<input id="cfECity" maxlength="120" value="${esc(E.city)}" /></label>
           <label class="field">Пощенски код<input id="cfEPost" maxlength="10" inputmode="numeric" value="${esc(E.postCode)}" /></label></div>
           <label class="field">Адрес<input id="cfEAddr" maxlength="300" value="${esc(E.address)}" placeholder="ул., №, или местност" /></label></div>
+        <label class="field">Изплащане на наложения платеж<select id="cfEPayout">${payoutOptions(E.payout || '')}</select></label>
+        <p class="note" id="cfEPayoutNote">${payoutNote()}</p>
       </fieldset>
       <fieldset class="fieldset"><legend>Спиди</legend>
         ${accForm('speedy', 'API акаунт от Спиди')}
@@ -1726,7 +1750,8 @@
     const settings = {
       sender: { name: val('cfName'), contact: val('cfContact'), phone: val('cfPhone'), email: val('cfEmail') },
       econt: { demo: checked('cfDemo'), from: val('cfEFrom'), office: $('#ceOffice').value || st.econt.office, officeName: pickedOfficeName('ce') || st.econt.officeName,
-        city: val('cfECity'), postCode: val('cfEPost'), address: val('cfEAddr') },
+        city: val('cfECity'), postCode: val('cfEPost'), address: val('cfEAddr'),
+        payout: val('cfEPayout'), payoutName: val('cfEPayout') ? $('#cfEPayout').selectedOptions[0].textContent : '' },
       speedy: { from: val('cfSFrom'), office: $('#csOffice').value || st.speedy.office, officeName: pickedOfficeName('cs') || st.speedy.officeName, service: +val('cfSService') || 505 },
       pigeon: { from: val('cfGFrom'), office: $('#cgOffice').value || (st.pigeon || {}).office || '', officeName: pickedOfficeName('cg') || (st.pigeon || {}).officeName || '',
         city: $('#cgOffice').value ? val('cgCity') : (st.pigeon || {}).city || '', length: numOr(val('cfGLen'), 40), width: numOr(val('cfGWid'), 30), height: numOr(val('cfGHei'), 25) },
@@ -1744,6 +1769,11 @@
     const box = $('#test_' + c); if (!box) return;
     box.hidden = false;
     box.innerHTML = `<b>${demo ? 'Тестов акаунт на Еконт: ' : 'Връзката работи: '}${esc(a.name)}</b>` + (a.details || []).map(d => `<br><span class="note">${esc(d)}</span>`).join('');
+    if (c === 'econt' && !demo && a.payouts && $('#cfEPayout')) {   /* пресен списък със споразумения, без да се губи изборът */
+      S.courierCfg.econtPayouts = { list: a.payouts, at: Date.now() };
+      $('#cfEPayout').innerHTML = payoutOptions($('#cfEPayout').value);
+      $('#cfEPayoutNote').innerHTML = payoutNote();
+    }
     if (a.services && a.services.length && $('#cfSService')) {
       const curV = +$('#cfSService').value || 505;
       $('#cfSService').innerHTML = a.services.map(s => `<option value="${s.id}"${s.id === curV ? ' selected' : ''}>${s.id} — ${esc(s.name)}</option>`).join('');
@@ -1812,6 +1842,7 @@
     else if (id === 'ceCity') fillOffices('ce', 'econt');
     else if (id === 'csCity') fillOffices('cs', 'speedy');
     else if (id === 'cgCity') fillOffices('cg', 'pigeon');
+    else if ((id === 'cfEPayout' || id === 'cfName') && $('#cfEPayoutNote')) $('#cfEPayoutNote').innerHTML = payoutNote();
   });
 
   /* ====================================================================== действия */

@@ -29,6 +29,8 @@ export type Job = Conn & {
   payAfterAccept?: boolean; // преглед преди плащане
   service?: number;         // услуга на Спиди (505 = стандарт)
   box?: { length: number; width: number; height: number };   // размер на един пакет в см (Pigeon го изисква)
+  payout?: string;          // Еконт: № на споразумението, по което се изплаща наложеният платеж (напр. по банка)
+  payoutClient?: string;    // …и името на клиента по него: Еконт отказва, ако подателят не се казва точно така
 };
 export type Line = { text: string; price: number };
 export type Quote = { price: number; currency: string; lines: Line[]; expected: string | null };
@@ -38,7 +40,9 @@ export type Track = {
   number: string; status: string; statusEn: string; final: boolean; delivered: boolean;
   deliveredAt: string | null; expected: string | null; events: Event[]; error?: string;
 };
-export type Account = { name: string; details: string[]; services?: { id: number; name: string }[] };
+/* споразумение с Еконт за изплащане на наложения платеж (в офис, на адрес или по банка) */
+export type Payout = { num: string; method: string; moneyTransfer: boolean; text: string; client: string };
+export type Account = { name: string; details: string[]; services?: { id: number; name: string }[]; payouts?: Payout[] };
 
 export class CourierError extends Error {}
 const fail = (msg: string): never => { throw new CourierError(msg); };
@@ -164,7 +168,15 @@ async function econtLabel(job: Job) {
     label.holidayDeliveryDay = "workday";       // до адрес: в почивен ден не се доставя
   }
   const services: Record<string, unknown> = {};
-  if (job.cod > 0) Object.assign(services, { cdAmount: round2(job.cod), cdType: "get", cdCurrency: "EUR" });
+  if (job.cod > 0) {
+    Object.assign(services, { cdAmount: round2(job.cod), cdType: "get", cdCurrency: "EUR" });
+    /* без споразумение Еконт изплаща по подразбиране (на каса) и в офиса поправят товарителницата на ръка */
+    if (job.payout) {
+      services.cdPayOptionsTemplate = job.payout;
+      /* „Клиент със споразумение за НП № … не се казва …“ — подателят трябва да е клиентът по споразумението */
+      if (job.payoutClient) label.senderClient = { ...(label.senderClient as object), name: cut(job.payoutClient, 120) };
+    }
+  }
   if (Object.keys(services).length) label.services = services;
   if (job.payAfterAccept) label.payAfterAccept = true;
   return label;
@@ -179,6 +191,39 @@ function econtQuote(l: any): Quote {
   };
 }
 const https = (u: unknown) => (u ? String(u).replace(/^http:\/\//i, "https://") : null);
+
+/* Споразуменията за изплащане на наложения платеж от профила в Еконт (ProfileService.getClientProfiles → cdPayOptions).
+   Банковата сметка се показва само с последните 4 знака — цялата не излиза от Еконт. */
+const WEEK: Record<string, string> = { monday: "пн", tuesday: "вт", wednesday: "ср", thursday: "чт", friday: "пт", saturday: "сб", sunday: "нд" };
+function econtPayoutList(profiles: any[]): Payout[] {
+  const out: Payout[] = [];
+  for (const p of profiles || []) {
+    for (const o of p?.cdPayOptions || []) {
+      const num = cut(o?.num, 40);
+      if (!num || out.some((x) => x.num === num)) continue;
+      const method = String(o.method || "").toLowerCase();
+      const iban = String(o.IBAN || "").replace(/\s+/g, "");
+      const week = (o.payWeekdays || []).map((d: unknown) => WEEK[String(d).toLowerCase()] || "").filter(Boolean);
+      const dates = (o.payDays || []).map((d: unknown) => Math.round(Number(d))).filter((d: number) => d >= 1 && d <= 31);
+      let text = method === "bank" ? "По банка" + (iban.length >= 8 ? " — сметка …" + iban.slice(-4) : "")
+        : method === "office" ? "На каса в офис на Еконт" + (o.officeCode ? " № " + cut(o.officeCode, 10) : "")
+        : method === "door" || method === "address" ? "На адрес" + (o.address?.city?.name ? " — " + cut(o.address.city.name, 60) : "")
+        : "Друг начин" + (method ? " (" + cut(method, 20) + ")" : "");
+      if (method === "bank" && week.length) text += week.length >= 5 ? ", всеки работен ден" : ", в " + week.join(", ");
+      else if (method === "bank" && dates.length) text += ", на " + dates.join(", ") + " число";
+      if (o.moneyTransfer) text += " (пощенски паричен превод)";
+      out.push({
+        num, method, moneyTransfer: !!o.moneyTransfer, text: cut(text + " · споразумение № " + num, 200),
+        client: cut(o.client?.name || p?.client?.name, 120),
+      });
+    }
+  }
+  return out;
+}
+export async function econtPayouts(c: Conn): Promise<Payout[]> {
+  const d = await econt({ ...c, demo: false }, "Profile/ProfileService.getClientProfiles.json", {});
+  return econtPayoutList(d.profiles || []);
+}
 
 const ECONT_FINAL = /^(delivered|cancelled|returned)/i;
 function econtTrack(st: any): Track {
@@ -472,7 +517,7 @@ export async function account(c: Conn): Promise<Account> {
       cl.juridicalEntity ? "Юридическо лице" + (cl.molName ? ", МОЛ " + cl.molName : "") : "Физическо лице",
       ...(p.addresses || []).slice(0, 3).map((a: any) => "Адрес: " + [a.city?.name, a.quarter, a.street, a.num, a.other].filter(Boolean).join(" ")),
     ].filter(Boolean);
-    return { name: cut(cl.name, 160) || "Клиент на Еконт", details };
+    return { name: cut(cl.name, 160) || "Клиент на Еконт", details, payouts: econtPayoutList(d.profiles || []) };
   }
   const d = await speedy(c, "client/contract", {});
   const clients: any[] = d.clients || [];
