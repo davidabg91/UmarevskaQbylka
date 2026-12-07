@@ -34,7 +34,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Manrope:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,500;0,600;0,700;0,800;1,500;1,600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=51" />
+  <link rel="stylesheet" href="styles.css?v=52" />
   <link rel="icon" type="image/png" href="img/favicon.png" />
   <link rel="apple-touch-icon" href="img/apple-touch-icon.png" />
   <!-- Клас inner = преминаване вътре в сайта → входът е завесата с логото, която се вдига нагоре (вместо ябълката).
@@ -119,8 +119,10 @@
   <!-- ===== HERO ===== -->
   <section class="hero" id="hero">
     <div class="hero__media">
-      <video class="hero__video" autoplay muted loop playsinline poster="">
-        <source src="13779417-uhd_3840_2160_60fps.mp4" type="video/mp4" />
+      <!-- два размера: изрязан по вертикала за телефон (2,4 MB) и Full HD за всичко останало (7,4 MB); докато се зареди, отдолу стои заставката от styles.css -->
+      <video class="hero__video" autoplay muted loop playsinline>
+        <source src="hero-mobile.mp4" type="video/mp4" media="(max-width: 680px) and (orientation: portrait)" />
+        <source src="hero-desktop.mp4" type="video/mp4" />
       </video>
     </div>
     <div class="hero__overlay"></div>

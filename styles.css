@@ -183,6 +183,9 @@ html.fx [data-split]:not(.in) em{background-size:0% .26em}
 .hero{--hp:0;height:100vh;height:100svh;display:grid;place-items:center;text-align:center;overflow:hidden;color:#fff;background:#0c130d}
 html.fx .hero{position:sticky;top:0;z-index:0}
 .hero__media{position:absolute;inset:0;z-index:0;transform:scale(calc(1.02 + var(--hp)*.16));will-change:transform}
+/* заставка = първият кадър на видеото; вижда се, докато видеото се зарежда при слаб интернет */
+.hero__media{background:url(img/hero-desktop.webp) center/cover no-repeat}
+@media (max-width:680px) and (orientation:portrait){.hero__media{background-image:url(img/hero-mobile.webp)}}
 .hero__video{width:100%;height:100%;object-fit:cover}
 .hero__overlay{position:absolute;inset:0;z-index:1;
   background:
