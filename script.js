@@ -1396,6 +1396,7 @@ renderCart();
   const lbCount = lb.querySelector('.lightbox__count');
   const closeBtn = lb.querySelector('.lightbox__btn--close');
   let list = [], idx = 0, token = 0, opener = null;
+  let settled = Promise.resolve();   /* кога е свършила анимацията на отварянето */
 
   function show(i){
     idx = (i + list.length) % list.length;
@@ -1405,27 +1406,34 @@ renderCart();
     lbImg.alt = thumb.alt;
     lbCap.textContent = thumb.alt;
     lbCount.textContent = (idx + 1) + ' / ' + list.length;
+    /* голямата снимка се подменя чак когато е и изтеглена, и разкодирана, и анимацията на отварянето е свършила —
+       иначе разкодирането ѝ по средата на анимацията спира картината за миг */
     const full = new Image();
-    full.onload = () => { if (my === token) lbImg.src = full.src; };
     full.src = el.href;
+    const ready = full.decode ? full.decode() : new Promise((ok, no) => { full.onload = ok; full.onerror = no; });
+    ready.then(() => settled).then(() => { if (my === token) lbImg.src = full.src; }).catch(() => {});
   }
   function open(el){
     list = visibleSet();
     opener = el;
     const thumb = el.querySelector('img');
-    const reveal = () => {
-      thumb.style.viewTransitionName = '';
+    settled = Promise.resolve();
+    if (FX && lbImg.animate) {
+      /* снимката „израства“ от плочката до цял екран. Само transform → рисува я графичният процесор и върви гладко.
+         (Преди беше с View Transition: той първо заснема цялата страница и на телефон картината замръзваше за ~0,3 с.) */
+      const a = thumb.getBoundingClientRect();
       show(list.indexOf(el));
-      lb.classList.add('open');
-      root.classList.add('lb-open');
-    };
-    if (FX && document.startViewTransition) {
-      /* снимката „израства“ от плочката до цял екран */
-      thumb.style.viewTransitionName = 'gal-photo';
-      lbImg.style.viewTransitionName = '';
-      const vt = document.startViewTransition(() => { reveal(); lbImg.style.viewTransitionName = 'gal-photo'; });
-      vt.finished.finally(() => { lbImg.style.viewTransitionName = ''; });
-    } else reveal();
+      const b = lbImg.getBoundingClientRect();
+      if (a.width && b.width && b.height) {
+        const s = Math.max(a.width / b.width, a.height / b.height);
+        const dx = a.left + a.width / 2 - (b.left + b.width / 2), dy = a.top + a.height / 2 - (b.top + b.height / 2);
+        const grow = lbImg.animate([{ transform: 'translate(' + dx + 'px,' + dy + 'px) scale(' + s + ')' }, { transform: 'none' }],
+          { duration: 460, easing: 'cubic-bezier(.22,1,.36,1)' });
+        settled = grow.finished.catch(() => {});
+      }
+    } else show(list.indexOf(el));
+    lb.classList.add('open');
+    root.classList.add('lb-open');
     closeBtn.focus({ preventScroll: true });
   }
   function close(){
