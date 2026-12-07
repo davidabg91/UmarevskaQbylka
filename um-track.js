@@ -10,16 +10,25 @@
    рекламата вече е описана: um_consent_ads = '1'. Който е приел по-рано, когато лентата казваше „не ги използваме
    за реклама“, вижда лентата отново; дотогава за него работи само статистиката. На Meta се изпращат страницата,
    разгледаният продукт, добавянето в кошницата, отварянето на формата и стойността на поръчката — без име,
-   телефон, имейл или адрес. Собственикът (um_no_track) и ботовете не се броят и там. */
+   телефон, имейл или адрес. Собственикът (um_no_track) и ботовете не се броят и там.
+
+   Проверка на Pixel-а от браузъра на собственика: сайтът се отваря с ?pixeltest=1 (напр. от „Test events“ в
+   Events Manager). До затварянето на раздела лентата се показва и Pixel-ът работи въпреки um_no_track;
+   статистиката на сайта остава изключена. */
 (function () {
   'use strict';
   var PIXEL = '1117331671352139';
   var D = window.UMData;
-  var noop = { event: function () {}, sid: null };
+  var noop = { event: function (type, name, data) { ad(type, name, data); }, sid: null };   /* без статистика: само към Pixel-а, ако е пуснат */
   window.UMTrack = noop;
   var off = !D || D.mode === 'off';
   try { if (localStorage.getItem('um_no_track') === '1') off = true; } catch (e) {}
   var bot = /bot|crawl|spider|lighthouse|headless|preview/i.test(navigator.userAgent);
+  var test = false;
+  try {
+    if (/[?&]pixeltest=1(&|$)/.test(location.search)) sessionStorage.setItem('um_pixel_test', '1');
+    test = sessionStorage.getItem('um_pixel_test') === '1';
+  } catch (e) {}
 
   function choice() { try { return localStorage.getItem('um_consent'); } catch (e) { return null; } }
   function adsOk() { try { return localStorage.getItem('um_consent_ads') === '1'; } catch (e) { return false; } }
@@ -39,7 +48,10 @@
       if (yes) localStorage.setItem('um_consent_ads', '1'); else localStorage.removeItem('um_consent_ads');
     } catch (e) {}
     if (bar) { bar.remove(); bar = null; }
-    if (yes) { if (!off && !bot) { if (!started) { started = true; start(); } pixel(); } }
+    if (yes) {
+      if (!off && !bot && !started) { started = true; start(); }
+      if ((!off || test) && !bot) pixel();
+    }
     else { forget(); if (started || pixelOn) location.reload(); }       /* спира вече тръгналите статистика и Pixel */
   }
 
@@ -94,13 +106,17 @@
     var a = e.target && e.target.closest ? e.target.closest('[data-consent-open]') : null;
     if (a) { e.preventDefault(); showBar(); }
   });
-  if (off || bot) return;
+  if (bot || (off && !test)) return;
   var c = choice();
+  if (off) {                                /* проверка на Pixel-а от собственика: само Pixel, без статистика */
+    if (c === 'yes' && adsOk()) pixel(); else showBar();
+    return;
+  }
   if (c === 'yes') {
     started = true; start();
     if (adsOk()) pixel(); else showBar();   /* съгласие отпреди рекламата: питаме отново, дотогава без Pixel */
   }
-  else { forget(); if (c !== 'no') showBar(); }
+  else { forget(); if (c !== 'no' || test) showBar(); }
 
   function start() {
   function rid() { return Math.random().toString(36).slice(2, 10) + Date.now().toString(36); }
