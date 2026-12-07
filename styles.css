@@ -388,7 +388,10 @@ html.lb-open{overflow:hidden}
 .lightbox__btn--next{right:clamp(.6rem,2.5vw,1.8rem);top:50%;margin-top:-25px}
 
 /* ===== SHOP ===== */
-.shop{padding:clamp(5rem,9vw,8.5rem) 1.4rem clamp(9rem,17vw,15rem);overflow-anchor:none}
+/* магазинът е веднага след лентите с надписи, а след него идва „Нашата история“ — без голямото място отдолу, което беше за вълната на абонамента */
+.shop{padding:clamp(5rem,9vw,8.5rem) 1.4rem clamp(2.5rem,5vw,4.5rem);overflow-anchor:none}
+/* вълната на абонамента вече се издига над „Нашето обещание“ — оставяме ѝ място, за да не застъпва картата */
+.values + .subscribe{margin-top:calc(clamp(70px,12vw,190px) + clamp(2rem,4vw,3.5rem))}
 .shop::before{content:"";position:absolute;right:-22vw;top:8%;width:64vw;height:64vw;max-width:900px;max-height:900px;pointer-events:none;
   background:radial-gradient(closest-side,rgba(193,39,45,.09),transparent)}
 .shop::after{content:"";position:absolute;left:-24vw;bottom:4%;width:60vw;height:60vw;max-width:860px;max-height:860px;pointer-events:none;

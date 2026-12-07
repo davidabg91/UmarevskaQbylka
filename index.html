@@ -34,7 +34,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Manrope:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,500;0,600;0,700;0,800;1,500;1,600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=52" />
+  <link rel="stylesheet" href="styles.css?v=53" />
   <link rel="icon" type="image/png" href="img/favicon.png" />
   <link rel="apple-touch-icon" href="img/apple-touch-icon.png" />
   <!-- Клас inner = преминаване вътре в сайта → входът е завесата с логото, която се вдига нагоре (вместо ябълката).
@@ -139,7 +139,7 @@
       </div>
     </div>
     <div class="hero__meta" aria-hidden="true">43.1988° N · 24.7975° E<br>с. Умаревци, обл. Ловеч</div>
-    <a href="#story" class="hero__scroll" aria-label="Надолу">
+    <a href="#shop" class="hero__scroll" aria-label="Надолу">
       <span></span>
     </a>
   </section>
@@ -160,95 +160,11 @@
     </div>
   </div>
 
-  <!-- ===== STORY (втора видео секция) ===== -->
-  <section class="story" id="story" data-fx>
-    <div class="story__media reveal-media">
-      <div class="story__media-frame"></div>
-      <div class="story__frame">
-        <!-- Фотоалбум: снимките се сменят сами; нова снимка = още един ред с data-src -->
-        <div class="story__slides" id="storySlides">
-          <img class="story__slide is-on" src="img/story/01.webp" alt="Цъфнали редове с изглед към хълмовете" width="800" height="1000" />
-          <img class="story__slide" data-src="img/story/02.webp" alt="Ябълките зреят под градозащитната мрежа" width="800" height="1000" />
-          <img class="story__slide" data-src="img/story/03.webp" alt="Прясно набрана реколта" width="800" height="1000" />
-          <img class="story__slide" data-src="img/story/04.webp" alt="Залез над градината" width="800" height="1000" />
-          <img class="story__slide" data-src="img/story/05.webp" alt="Младите дръвчета, отрупани с плод" width="800" height="1000" />
-          <img class="story__slide" data-src="img/story/06.webp" alt="Пролетно слънце над цъфналата градина" width="800" height="1000" />
-          <img class="story__slide" data-src="img/story/07.webp" alt="Берем на ръка, ябълка по ябълка" width="800" height="1000" />
-          <img class="story__slide" data-src="img/story/08.webp" alt="Хладилната камера, пълна с ябълки" width="800" height="1000" />
-          <img class="story__slide" data-src="img/story/09.webp" alt="Между редовете преди беритба" width="800" height="1000" />
-          <img class="story__slide" data-src="img/story/10.webp" alt="Ябълков цвят отблизо" width="800" height="1000" />
-        </div>
-        <div class="story__bars" aria-hidden="true"></div>
-      </div>
-      <div class="story__badge" aria-hidden="true">
-        <svg viewBox="0 0 200 200" class="story__badge-ring">
-          <defs><path id="badgeCirc" d="M100,100 m-76,0 a76,76 0 1,1 152,0 a76,76 0 1,1 -152,0"/></defs>
-          <text><textPath href="#badgeCirc" textLength="470">ОТГЛЕДАНИ С ГРИЖА · БРАНИ В ЗРЯЛОСТ · </textPath></text>
-        </svg>
-        <svg class="ico"><use href="#i-apple"/></svg>
-      </div>
-    </div>
-    <div class="story__text">
-      <span class="kicker reveal"><b>01</b>Нашата история</span>
-      <h2 data-split>Утвърден български вкус <em>от сърцето на Умаревци</em></h2>
-      <p class="story__lead reveal">Ние сме семейно стопанство с близо 20 години опит в овощарството, посветено на отглеждането на качествени ябълки и сливи. Нашата история започва с една мечта – да създадем модерни овощни градини и да предлагаме плодове с истински вкус, свежест и качество.</p>
-      <p class="reveal">Разположени между селата Умаревци и Йоглав, в сърцето на Ловешкия край, нашите овощни градини обхващат над 110 декара плодородна земя. В тях отглеждаме ябълки и сливи, като съчетаваме натрупания през годините опит с модерни технологии и постоянно усъвършенстване на производството.</p>
-      <p class="reveal">През годините изградихме стопанство, в което качеството е водещ приоритет. Ябълковите ни насаждения включват утвърдени и съвременни сортове като Златна превъзходна, Фуджи, Пинова, Флорина и Моди. Отглеждаме и сливи от сорта Стенлей.</p>
-      <div class="story__stats reveal">
-        <div><strong>20</strong><b>Години опит</b><span>В овощарството</span></div>
-        <div><strong>110+</strong><b>Декара</b><span>Овощни градини</span></div>
-        <div><strong data-static>2025</strong><b>Нови насаждения</b><span>С посадъчен материал от Нидерландия</span></div>
-        <div><strong>100%</strong><b>Семейна отдаденост</b><span>Грижа във всеки етап</span></div>
-      </div>
-      <p class="reveal">Инвестираме непрекъснато в развитието на нашите градини. Разполагаме със система за капково напояване, градозащитни мрежи и съвременни технологии за отглеждане, които ни позволяват да осигуряваме оптимални условия за развитието на всяко дърво и получаването на качествена реколта.</p>
-      <p class="reveal">През 2025 г. направихме още една важна крачка напред, като засадихме нови овощни насаждения с висококачествен посадъчен материал от Нидерландия. Избрахме посадъчен материал от най-висок клас, с безупречно качество, за да продължим да обновяваме и развиваме градините си и да отговаряме на все по-високите изисквания на пазара.</p>
-      <p class="reveal">За нас овощарството не е просто бизнес – то е семейна кауза, в която участват няколко поколения. Всеки плод е резултат от целогодишен труд, внимание към детайла и уважение към природата.</p>
-      <p class="reveal">Днес нашите ябълки достигат до все повече български потребители, а с гордост развиваме и продуктите от собствената си реколта, включително натурален ябълков сок.</p>
-      <p class="story__mission reveal">Нашата мисия е проста – да отглеждаме плодове, на които хората могат да се доверят.</p>
-      <p class="story__sign reveal">Умаревската ябълка е вкусът на труда, постоянството и любовта към земята!</p>
-    </div>
-  </section>
-
-  <!-- ===== VALUES ===== -->
-  <section class="values" data-fx>
-    <div class="values__deco" aria-hidden="true"><svg class="ico"><use href="#i-apple"/></svg></div>
-    <div class="section-head section-head--light">
-      <span class="kicker reveal"><b>02</b>Нашето обещание</span>
-      <h2 data-split>Какво стои зад <em>всяка ябълка</em></h2>
-    </div>
-    <div class="values__grid">
-      <article class="value reveal" data-spot>
-        <span class="value__num">01</span>
-        <span class="value__icon"><svg class="ico"><use href="#i-sprout"/></svg></span>
-        <h3>Отгледани с грижа</h3>
-        <p>Всяко дърво получава внимание през целия сезон, за да даде здрави и сочни плодове.</p>
-      </article>
-      <article class="value reveal" data-spot>
-        <span class="value__num">02</span>
-        <span class="value__icon"><svg class="ico"><use href="#i-clock"/></svg></span>
-        <h3>Брани в зрялост</h3>
-        <p>Берем в точния момент, за да запазим максимума от вкус, аромат и хранителни стойности.</p>
-      </article>
-      <article class="value reveal" data-spot>
-        <span class="value__num">03</span>
-        <span class="value__icon"><svg class="ico"><use href="#i-drop"/></svg></span>
-        <h3>Сок без компромис</h3>
-        <p>100% натурален ябълков сок, без добавена захар, концентрати или консерванти.</p>
-      </article>
-      <article class="value reveal" data-spot>
-        <span class="value__num">04</span>
-        <span class="value__icon"><svg class="ico"><use href="#i-home"/></svg></span>
-        <h3>Директно от градината</h3>
-        <p>От нашата градина до вашия дом — свежест, на която можете да се доверите.</p>
-      </article>
-    </div>
-  </section>
-
   <!-- ===== SHOP ===== -->
   <section class="shop" id="shop" data-fx>
     <span class="ghost" aria-hidden="true">Магазин</span>
     <div class="section-head">
-      <span class="kicker reveal"><b>03</b>Магазин</span>
+      <span class="kicker reveal"><b>01</b>Магазин</span>
       <h2 data-split>Поръчайте <em>директно</em> от градината</h2>
       <p class="section-head__sub reveal">Изберете от нашите селектирани сортове ябълки, миксове или 100% натурален сок.</p>
     </div>
@@ -431,6 +347,90 @@
             </div>
           </div>
         </div>
+      </article>
+    </div>
+  </section>
+
+  <!-- ===== STORY (втора видео секция) ===== -->
+  <section class="story" id="story" data-fx>
+    <div class="story__media reveal-media">
+      <div class="story__media-frame"></div>
+      <div class="story__frame">
+        <!-- Фотоалбум: снимките се сменят сами; нова снимка = още един ред с data-src -->
+        <div class="story__slides" id="storySlides">
+          <img class="story__slide is-on" src="img/story/01.webp" alt="Цъфнали редове с изглед към хълмовете" width="800" height="1000" />
+          <img class="story__slide" data-src="img/story/02.webp" alt="Ябълките зреят под градозащитната мрежа" width="800" height="1000" />
+          <img class="story__slide" data-src="img/story/03.webp" alt="Прясно набрана реколта" width="800" height="1000" />
+          <img class="story__slide" data-src="img/story/04.webp" alt="Залез над градината" width="800" height="1000" />
+          <img class="story__slide" data-src="img/story/05.webp" alt="Младите дръвчета, отрупани с плод" width="800" height="1000" />
+          <img class="story__slide" data-src="img/story/06.webp" alt="Пролетно слънце над цъфналата градина" width="800" height="1000" />
+          <img class="story__slide" data-src="img/story/07.webp" alt="Берем на ръка, ябълка по ябълка" width="800" height="1000" />
+          <img class="story__slide" data-src="img/story/08.webp" alt="Хладилната камера, пълна с ябълки" width="800" height="1000" />
+          <img class="story__slide" data-src="img/story/09.webp" alt="Между редовете преди беритба" width="800" height="1000" />
+          <img class="story__slide" data-src="img/story/10.webp" alt="Ябълков цвят отблизо" width="800" height="1000" />
+        </div>
+        <div class="story__bars" aria-hidden="true"></div>
+      </div>
+      <div class="story__badge" aria-hidden="true">
+        <svg viewBox="0 0 200 200" class="story__badge-ring">
+          <defs><path id="badgeCirc" d="M100,100 m-76,0 a76,76 0 1,1 152,0 a76,76 0 1,1 -152,0"/></defs>
+          <text><textPath href="#badgeCirc" textLength="470">ОТГЛЕДАНИ С ГРИЖА · БРАНИ В ЗРЯЛОСТ · </textPath></text>
+        </svg>
+        <svg class="ico"><use href="#i-apple"/></svg>
+      </div>
+    </div>
+    <div class="story__text">
+      <span class="kicker reveal"><b>02</b>Нашата история</span>
+      <h2 data-split>Утвърден български вкус <em>от сърцето на Умаревци</em></h2>
+      <p class="story__lead reveal">Ние сме семейно стопанство с близо 20 години опит в овощарството, посветено на отглеждането на качествени ябълки и сливи. Нашата история започва с една мечта – да създадем модерни овощни градини и да предлагаме плодове с истински вкус, свежест и качество.</p>
+      <p class="reveal">Разположени между селата Умаревци и Йоглав, в сърцето на Ловешкия край, нашите овощни градини обхващат над 110 декара плодородна земя. В тях отглеждаме ябълки и сливи, като съчетаваме натрупания през годините опит с модерни технологии и постоянно усъвършенстване на производството.</p>
+      <p class="reveal">През годините изградихме стопанство, в което качеството е водещ приоритет. Ябълковите ни насаждения включват утвърдени и съвременни сортове като Златна превъзходна, Фуджи, Пинова, Флорина и Моди. Отглеждаме и сливи от сорта Стенлей.</p>
+      <div class="story__stats reveal">
+        <div><strong>20</strong><b>Години опит</b><span>В овощарството</span></div>
+        <div><strong>110+</strong><b>Декара</b><span>Овощни градини</span></div>
+        <div><strong data-static>2025</strong><b>Нови насаждения</b><span>С посадъчен материал от Нидерландия</span></div>
+        <div><strong>100%</strong><b>Семейна отдаденост</b><span>Грижа във всеки етап</span></div>
+      </div>
+      <p class="reveal">Инвестираме непрекъснато в развитието на нашите градини. Разполагаме със система за капково напояване, градозащитни мрежи и съвременни технологии за отглеждане, които ни позволяват да осигуряваме оптимални условия за развитието на всяко дърво и получаването на качествена реколта.</p>
+      <p class="reveal">През 2025 г. направихме още една важна крачка напред, като засадихме нови овощни насаждения с висококачествен посадъчен материал от Нидерландия. Избрахме посадъчен материал от най-висок клас, с безупречно качество, за да продължим да обновяваме и развиваме градините си и да отговаряме на все по-високите изисквания на пазара.</p>
+      <p class="reveal">За нас овощарството не е просто бизнес – то е семейна кауза, в която участват няколко поколения. Всеки плод е резултат от целогодишен труд, внимание към детайла и уважение към природата.</p>
+      <p class="reveal">Днес нашите ябълки достигат до все повече български потребители, а с гордост развиваме и продуктите от собствената си реколта, включително натурален ябълков сок.</p>
+      <p class="story__mission reveal">Нашата мисия е проста – да отглеждаме плодове, на които хората могат да се доверят.</p>
+      <p class="story__sign reveal">Умаревската ябълка е вкусът на труда, постоянството и любовта към земята!</p>
+    </div>
+  </section>
+
+  <!-- ===== VALUES ===== -->
+  <section class="values" data-fx>
+    <div class="values__deco" aria-hidden="true"><svg class="ico"><use href="#i-apple"/></svg></div>
+    <div class="section-head section-head--light">
+      <span class="kicker reveal"><b>03</b>Нашето обещание</span>
+      <h2 data-split>Какво стои зад <em>всяка ябълка</em></h2>
+    </div>
+    <div class="values__grid">
+      <article class="value reveal" data-spot>
+        <span class="value__num">01</span>
+        <span class="value__icon"><svg class="ico"><use href="#i-sprout"/></svg></span>
+        <h3>Отгледани с грижа</h3>
+        <p>Всяко дърво получава внимание през целия сезон, за да даде здрави и сочни плодове.</p>
+      </article>
+      <article class="value reveal" data-spot>
+        <span class="value__num">02</span>
+        <span class="value__icon"><svg class="ico"><use href="#i-clock"/></svg></span>
+        <h3>Брани в зрялост</h3>
+        <p>Берем в точния момент, за да запазим максимума от вкус, аромат и хранителни стойности.</p>
+      </article>
+      <article class="value reveal" data-spot>
+        <span class="value__num">03</span>
+        <span class="value__icon"><svg class="ico"><use href="#i-drop"/></svg></span>
+        <h3>Сок без компромис</h3>
+        <p>100% натурален ябълков сок, без добавена захар, концентрати или консерванти.</p>
+      </article>
+      <article class="value reveal" data-spot>
+        <span class="value__num">04</span>
+        <span class="value__icon"><svg class="ico"><use href="#i-home"/></svg></span>
+        <h3>Директно от градината</h3>
+        <p>От нашата градина до вашия дом — свежест, на която можете да се доверите.</p>
       </article>
     </div>
   </section>
