@@ -650,10 +650,12 @@ const PROMO_KEY = 'um_promo_code';
 const orderCode = () => 'UY-' + Math.random().toString(36).slice(2, 7).toUpperCase();
 
 /* --- куриери ---
-   Еконт: офисите, населените места и цената идват на живо от официалния им публичен интерфейс (без ключ).
+   Еконт: офисите и населените места идват на живо от официалния им публичен интерфейс (без ключ).
    Спиди и Pigeon Express: офисите и автоматите се четат от таблица courier_offices, която всеки ден се
-   обновява от публичните им страници с офиси. Цена на живо двата куриера дават само с договор — показва се
-   ориентировъчна цена по публичната им тарифа (SHIP_TARIFF). */
+   обновява от публичните им страници с офиси.
+   Цената на доставката смята самият куриер през функцията „courier“ (courierPrice) — с договора на стопанството
+   и с таксата за наложен платеж, точно както после се прави товарителницата. Само ако тя не отговори, се показва
+   ориентир: публичният калкулатор на Еконт или публичната тарифа на Спиди / Pigeon (SHIP_TARIFF). */
 const COURIERS = { econt: 'Еконт', speedy: 'Спиди', pigeon: 'Pigeon Express' };
 const COURIER_LOGOS = { econt: ['img/couriers/econt.svg', 86, 18], speedy: ['img/couriers/speedy.png', 72, 32], pigeon: ['img/couriers/pigeon.svg', 85, 29] };
 const ECONT = { base: 'https://ee.econt.com/services/', sender: (window.UM_CONFIG && UM_CONFIG.econtSenderOffice) || '5506', officesP: null, citiesP: null };
@@ -697,8 +699,23 @@ function econtQuote(weight, receiver) {
     label: Object.assign({ senderOfficeCode: ECONT.sender, packCount: 1, shipmentType: 'PACK', weight: weight, shipmentDescription: 'Ябълки' }, receiver) })
     .then(d => (d.label && typeof d.label.totalPrice === 'number' && d.label.currency === 'EUR') ? d.label.totalPrice : null);
 }
-/* Спиди и Pigeon Express дават цена на живо само с договор, затова тук са публичните им тарифи
-   (в евро, с ДДС; проверени на 17.11.2026): [до кг, до офис, до адрес]. Цената е само ориентир. */
+/* точната цена от куриера: { courier, to: 'office'|'address', office, officeName, city, postCode, weight, cod } → евро */
+const SHIP_FN = window.UM_CONFIG && UM_CONFIG.supabaseUrl ? UM_CONFIG.supabaseUrl.replace(/\/+$/, '') + '/functions/v1/courier' : '';
+const SHIP_PRICES = new Map();
+function courierPrice(req) {
+  if (!SHIP_FN) return Promise.reject(new Error('no backend'));
+  const k = JSON.stringify(req);
+  if (!SHIP_PRICES.has(k)) SHIP_PRICES.set(k, fetch(SHIP_FN, { method: 'POST', headers: { apikey: UM_CONFIG.supabaseKey, 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ action: 'price' }, req)) })
+    .then(r => r.json())
+    .then(d => {
+      if (!d || !d.ok || !d.quote || typeof d.quote.price !== 'number' || d.quote.currency !== 'EUR') throw new Error((d && d.error) || 'no price');
+      return d.quote.price;
+    })
+    .catch(e => { SHIP_PRICES.delete(k); throw e; }));
+  return SHIP_PRICES.get(k);
+}
+/* Резервен ориентир, ако точната цена не дойде: публичните тарифи на Спиди и Pigeon Express
+   (в евро, с ДДС, без таксата за наложен платеж; проверени на 17.11.2026): [до кг, до офис, до адрес]. */
 const SHIP_TARIFF = {
   speedy: [[3, 2.69, 5.28], [6, 3.74, 8.01], [10, 4.62, 8.89], [20, 8.23, 14.22]],
   pigeon: [[3, 2.21, 2.97], [6, 3.01, 5.13], [10, 3.74, 5.82], [15, 6.54, 11.32], [20, 7.04, 11.32], [25, 8.25, 14.83], [30, 9.5, 16.33], [35, 10.75, 17.83], [40, 12.25, 19.33]]
@@ -905,6 +922,7 @@ function renderOrderForm() {
         promo.code = r.code; promo.percent = +r.percent;
         try { localStorage.setItem(PROMO_KEY, r.code); } catch (e) {}
         paintPromo('Кодът е приложен.');
+        if (st.ready) quote();
       } else {
         promo.code = ''; promo.percent = 0;
         if (quiet) { try { localStorage.removeItem(PROMO_KEY); } catch (e) {} paintPromo(); return; }
@@ -922,6 +940,7 @@ function renderOrderForm() {
   pq('[data-promo-remove]').addEventListener('click', () => {
     promo.code = ''; promo.percent = 0; try { localStorage.removeItem(PROMO_KEY); } catch (e) {}
     pq('input[name="promo"]').value = ''; paintPromo();
+    if (st.ready) quote();
   });
   /* код от линк в имейл (?kod=…) или въведен преди — прилага се сам */
   try { const saved = localStorage.getItem(PROMO_KEY); if (saved) { pq('input[name="promo"]').value = saved; applyPromo(saved, true); } } catch (e) {}
@@ -943,27 +962,40 @@ function renderOrderForm() {
     if (delivery === 'pickup') return paint('Вземате поръчката от наш обект — без разходи за доставка.');
     const how = (courier === 'speedy' ? 'със ' : 'с ') + COURIERS[courier] + (delivery === 'office' ? ' до офис' : ' до адрес') + ' за ' + kgText;
     const later = () => paint('Цената на доставката ' + how + ' ще уточним при потвърждението.', true);
-    if (courier !== 'econt') {
-      const p = tariffQuote(courier, weight, delivery === 'address');
-      return p == null ? later() : paint('Доставка ' + how + ': около ' + fmtEur(p) + ' (ориентировъчно, по публичната тарифа на куриера).', true);
-    }
-    let receiver;
+    const rough = p => p == null ? later() : paint('Доставка ' + how + ': около ' + fmtEur(p) + ' (ориентировъчно — точната цена ще ви кажем при потвърждението).', true);
+    /* наложеният платеж е сумата на поръчката — от нея зависи таксата на куриера */
+    const req = { courier: courier, to: delivery, weight: weight, cod: Math.round((snap.total - discOf()) * 100) / 100 };
+    let receiver = null;                              /* за резервното изчисление при Еконт */
     if (delivery === 'office') {
       const d = st.data[courier];
-      if (!d || d.down) return later();
-      if (!form.ooffice.value) return paint('Изберете населено място и офис, за да видите цената на доставката.', true);
-      receiver = { receiverOfficeCode: form.ooffice.value };
+      if (!d || d.down) return courier === 'econt' ? later() : rough(tariffQuote(courier, weight, false));
+      const o = form.ooffice.value ? d.list.find(x => x.code === form.ooffice.value) : null;
+      if (!o) return paint('Изберете населено място и офис, за да видите цената на доставката.', true);
+      req.office = o.code; req.officeName = officeLabel(courier, o).slice(0, 290); req.city = o.city;
+      receiver = { receiverOfficeCode: o.code };
     } else {
       const c = addrCity();
-      if (!c) return form.acity.value.trim() ? later() : paint('Въведете населено място, за да видите цената на доставката.', true);
-      receiver = { receiverAddress: { city: { country: { code3: 'BGR' }, name: c.name, postCode: c.post } } };
+      if (c) {
+        req.city = c.name; req.postCode = c.post;
+        receiver = { receiverAddress: { city: { country: { code3: 'BGR' }, name: c.name, postCode: c.post } } };
+      } else {
+        const typed = form.acity.value.trim(), k = normCity(typed);
+        if (!typed) return paint('Въведете населено място, за да видите цената на доставката.', true);
+        if (st.addrCities.some(x => x.key.indexOf(k) === 0)) return paint('Изберете населеното място от списъка, за да видите цената на доставката.', true);
+        /* по-малко село, което го няма в списъка: Спиди и Pigeon Express го намират по име */
+        if (courier === 'econt' || k.length < 3) return later();
+        req.city = typed.slice(0, 100);
+      }
     }
     paint('Изчисляваме доставката…', true);
-    econtQuote(weight, receiver).then(p => {
+    courierPrice(req).then(p => {
       if (my !== st.token) return;
-      if (p == null) throw new Error('no price');
-      paint('Доставка ' + how + ': ' + fmtEur(p) + ' (по тарифата на Еконт).', true);
-    }).catch(() => { if (my === st.token) later(); });
+      paint('Доставка ' + how + ': ' + fmtEur(p) + ' — цената на ' + COURIERS[courier] + ' за тази пратка, с таксата за наложен платеж.', true);
+    }).catch(() => {
+      if (my !== st.token) return;
+      if (courier !== 'econt') return rough(tariffQuote(courier, weight, delivery === 'address'));
+      econtQuote(weight, receiver).then(p => { if (my === st.token) rough(p); }).catch(() => { if (my === st.token) later(); });
+    });
   }
   /* офисите на куриера се зареждат при първо избиране; ако не дойдат — офисът се описва с думи */
   function loadOffices(courier) {
@@ -1041,6 +1073,7 @@ function renderOrderForm() {
   form.acity.addEventListener('input', () => { st.addrPick = null; clearTimeout(cityT); cityT = setTimeout(quote, 350); });
   orderPanel.querySelector('[data-order-close]').addEventListener('click', () => closeModal(orderModal));
   sync();
+  st.ready = true;
 
   form.addEventListener('submit', e => {
     e.preventDefault();

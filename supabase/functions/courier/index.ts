@@ -1,6 +1,6 @@
 // Товарителници от админ панела — Умаревска Ябълка.
 //
-// Всички действия, освен „track“ без вход, изискват вход на администратор (имейлът е в таблица admins).
+// Всички действия, освен „track“ и „price“ без вход, изискват вход на администратор (имейлът е в таблица admins).
 // Акаунтите за куриерите се пазят САМО тук, на сървъра:
 //   • в тайните на функцията (Supabase → Edge Functions → Secrets): ECONT_USER, ECONT_PASS, SPEEDY_USER, SPEEDY_PASS,
 //     PIGEON_USER (API ключ), PIGEON_PASS (API секрет) — те са с предимство;
@@ -8,7 +8,7 @@
 // Тестовият режим на Еконт ползва публичния тестов акаунт от документацията им (товарителниците не са истински).
 //
 // POST { action, ... }:
-//   settings | save_settings | save_account | test | quote | create | manual | cancel | pdf | track
+//   settings | save_settings | save_account | test | quote | create | manual | cancel | pdf | track | price
 import { createClient } from "npm:@supabase/supabase-js@2";
 import * as C from "./couriers.ts";
 
@@ -289,8 +289,24 @@ async function refresh(rows: any[]) {
   return { updated, errors };
 }
 
+// ---------------------------------------------------------------- цена за клиента
+/* Формата за поръчка пита без вход за цената на доставката. Отговорите се помнят половин час,
+   а запитванията са ограничени — зад тях стои акаунтът на собственика при куриера. */
+const PRICE_TTL = 30 * 60000;
+const priceCache = new Map<string, { at: number; quote: { price: number; currency: string; lines: C.Line[] } }>();
+const calls = new Map<string, number[]>();
+function allow(key: string, max: number, ms: number) {
+  const now = Date.now();
+  if (calls.size > 5000) calls.clear();
+  const list = (calls.get(key) || []).filter((t) => now - t < ms);
+  const ok = list.length < max;
+  if (ok) list.push(now);
+  calls.set(key, list);
+  return ok;
+}
+
 // ---------------------------------------------------------------- действия
-type Ctx = { body: any; admin: boolean };
+type Ctx = { body: any; admin: boolean; ip: string };
 const ACTIONS: Record<string, (x: Ctx) => Promise<unknown>> = {
   async settings() {
     const accounts: Record<string, unknown> = {};
@@ -418,6 +434,33 @@ const ACTIONS: Record<string, (x: Ctx) => Promise<unknown>> = {
     return { pdf: btoa(bin), name: "tovaritelnica-" + row.number + ".pdf" };
   },
 
+  /* без вход: точната цена на доставката за формата за поръчка. Смята я куриерът с акаунта на собственика,
+     по същия начин, по който после се прави товарителницата (с наложения платеж). Само изчисление — нищо не се създава. */
+  async price({ body, ip }) {
+    const courier = String(body.courier || "");
+    if (!isCourier(courier)) bad("Непознат куриер.");
+    const to = body.to === "address" ? "address" : "office";
+    const weight = Math.round(num(body.weight, 0) * 10) / 10;
+    const cod = Math.round(num(body.cod, 0) * 100) / 100;
+    const f = {
+      courier, to, weight, cod, packs: 1,
+      office: cut(body.office, 20), officeName: cut(body.officeName, 300), city: cut(body.city, 120), postCode: cut(body.postCode, 10),
+      address: to === "address" ? cut(body.address, 300) || "център" : "",     // цената не зависи от улицата
+    };
+    if (to === "office" ? !f.office : !f.city) bad("Изберете офис или населено място.");
+    const key = [courier, to, to === "office" ? f.office : f.city.toLowerCase() + "/" + f.postCode, weight, cod].join("|");
+    const hit = priceCache.get(key);
+    if (hit && Date.now() - hit.at < PRICE_TTL) return { quote: hit.quote };
+    if (!allow("ip:" + ip, 40, 10 * 60000) || !allow("all", 400, 10 * 60000)) bad("Твърде много запитвания. Опитайте пак след малко.");
+    const order = { customer_name: "Клиент на сайта", phone: "0888000000", email: null, weight_kg: weight, total: cod, code: "", courier };
+    const { job } = await buildJob(order, f);
+    const q = await C.quote(job);
+    const quote = { price: q.price, currency: q.currency, lines: q.lines };
+    if (priceCache.size > 2000) priceCache.clear();
+    priceCache.set(key, { at: Date.now(), quote });
+    return { quote };
+  },
+
   /* без вход: обновява всички активни пратки, най-много веднъж на 20 минути (вика се и по график) */
   async track({ body, admin }) {
     let q = sb.from("shipments").select("*").eq("manual", false).eq("final", false).is("cancelled_at", null)
@@ -446,8 +489,9 @@ Deno.serve(async (req) => {
   if (!fn) return json({ error: "Непознато действие." }, 400);
   try {
     const admin = await isAdmin(req);
-    if (!admin && action !== "track") return json({ error: "Нужен е вход на администратор." }, 401);
-    return json({ ok: true, ...(await fn({ body, admin }) as object) });
+    if (!admin && action !== "track" && action !== "price") return json({ error: "Нужен е вход на администратор." }, 401);
+    const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "?";
+    return json({ ok: true, ...(await fn({ body, admin, ip }) as object) });
   } catch (e) {
     const known = e instanceof Bad || e instanceof C.CourierError;
     if (!known) console.error(e);
