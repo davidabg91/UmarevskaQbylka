@@ -103,6 +103,11 @@ function mirrorImages() {
     '<script src="' + MANIFEST + '?v=' + mv + '"></script>', 'скриптовете на статията');
   shell = replaceOnce(shell, /(<script src="script\.js[^"]*"><\/script>)/, shell.match(/<script src="script\.js[^"]*"><\/script>/)[0]
     + '\n  <script src="um-products.js?v=' + VER.js + '"></script>\n  <script src="um-reviews.js?v=' + VER.rv + '"></script>', 'script.js');
+  /* плаващ бутон за обаждане — за хората, които предпочитат да поръчат по телефона (същият като на началната страница) */
+  shell = replaceOnce(shell, /(<script src="config\.js[^"]*"><\/script>)/, '<div class="wa-float">\n'
+    + '    <a href="tel:+359896799117" class="wa-float__btn wa-float__call" title="Обадете се и поръчайте по телефона" aria-label="Обадете се">\n'
+    + '      <svg class="ico"><use href="#i-phone"/></svg>\n    </a>\n  </div>\n\n  '
+    + shell.match(/<script src="config\.js[^"]*"><\/script>/)[0], 'config.js');
   shell = shell.replace('<!DOCTYPE html>', '<!DOCTYPE html>\n<!-- Генерирано от tools/build-products.js от продуктите в базата и article.html — не редактирайте на ръка. -->');
 
   const moreSection = cards => `<section class="more">

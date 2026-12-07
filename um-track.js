@@ -88,16 +88,30 @@
     window.addEventListener(ev, function () { lastAct = Date.now(); }, { passive: true });
   });
 
+  /* Коя част от страницата е в средата на екрана. Гледа се какво реално се вижда там, а не координатите на
+     секциите: началният екран е „залепен“ (sticky) и остава под всичко след него, така че по координати той
+     винаги е в средата и цялото време на началната страница се броеше към него. Отворена кошница или форма
+     не е част от никоя секция — под нея се намира секцията, над която е отворена.
+     Съдържанието на продуктова страница и на статия не е в <section> — брои се като 'product' / 'article'. */
+  var mainEl = document.querySelector('main');
+  var mainKey = !mainEl ? null : mainEl.classList.contains('product') ? 'product' : mainEl.classList.contains('article') ? 'article' : null;
+  function secAt() {
+    if (isArticle) return 'article';
+    var els = document.elementsFromPoint ? document.elementsFromPoint(window.innerWidth / 2, window.innerHeight / 2) : [];
+    for (var i = 0; i < els.length; i++) {
+      var s = els[i].closest('section');
+      if (s) return secKey(s);
+      if (els[i].closest('footer')) return 'footer';
+      if (els[i].closest('main')) return mainKey;   /* на началната: лентите с надписи между началния екран и магазина — не се броят никъде */
+    }
+    return null;
+  }
+
   setInterval(function () {
     if (document.hidden || Date.now() - lastAct > 60000) return;   /* брои само когато човекът наистина е тук */
     active++; dirty = true;
-    var mid = window.innerHeight / 2, key = isArticle ? 'article' : null;
-    for (var i = 0; i < sections.length && !key; i++) {
-      var r = sections[i].getBoundingClientRect();
-      if (r.top <= mid && r.bottom > mid) key = secKey(sections[i]);
-    }
-    if (!key && !isArticle) key = 'footer';
-    dwell[key] = (dwell[key] || 0) + 1;
+    var key = secAt();
+    if (key) dwell[key] = (dwell[key] || 0) + 1;
     var max = document.documentElement.scrollHeight - window.innerHeight;
     if (max > 0) maxScroll = Math.max(maxScroll, Math.min(100, Math.round(window.scrollY / max * 100)));
   }, 1000);

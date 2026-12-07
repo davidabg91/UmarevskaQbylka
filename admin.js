@@ -21,7 +21,8 @@
   const ORDER_ST = { new: ['Нова', 'new'], confirmed: ['Потвърдена', 'info'], shipped: ['Изпратена', 'warn'], done: ['Завършена', 'ok'], cancelled: ['Отказана', 'off'] };
   const SUB_ST = { new: ['Нова заявка', 'new'], active: ['Активен', 'ok'], paused: ['На пауза', 'warn'], cancelled: ['Прекратен', 'off'] };
   const SECTIONS = { hero: 'Начален екран', story: 'Нашата история', values: 'Нашето обещание', shop: 'Магазин', subscribe: 'Абонамент',
-    gallery: 'Галерия', media: 'В медиите', blog: 'Блог', locations: 'Обекти', contact: 'Контакти', footer: 'Футър', article: 'Статии от блога' };
+    gallery: 'Галерия', media: 'В медиите', blog: 'Блог', locations: 'Обекти', faq: 'Въпроси', contact: 'Контакти', footer: 'Футър', article: 'Статии от блога',
+    product: 'Продуктова страница', otzivi: 'Отзиви за продукта', more: 'Вижте също' };
   const DEVICES = { mobile: 'Телефон', tablet: 'Таблет', desktop: 'Компютър' };
   const TITLES = { home: 'Табло', orders: 'Поръчки', ships: 'Пратки', subs: 'Абонаменти', calendar: 'Доставки по абонаменти', messages: 'Запитвания', reviews: 'Отзиви', codes: 'Кодове за отстъпка', stats: 'Статистика', carts: 'Изоставени кошници', products: 'Продукти и промоции', plans: 'Абонаментни планове' };
   const COURIER = { econt: 'Еконт', speedy: 'Спиди', pigeon: 'Pigeon Express' };
@@ -200,7 +201,9 @@
         case 'page': s.pages++; break;
         case 'beat':
           s.dur += +d.dur || 0; s.scroll = Math.max(s.scroll, +d.scroll || 0);
-          Object.keys(d.dwell || {}).forEach(k => { s.dwell[k] = (s.dwell[k] || 0) + (+d.dwell[k] || 0); });
+          /* до 7.12.2026 съдържанието на продуктовата страница се записваше като „footer“ — броим го като продуктова страница */
+          const oldProduct = /^produkt/.test(e.path || '') && !(d.dwell && 'product' in d.dwell);
+          Object.keys(d.dwell || {}).forEach(k => { const key = oldProduct && k === 'footer' ? 'product' : k; s.dwell[key] = (s.dwell[key] || 0) + (+d.dwell[k] || 0); });
           Object.keys(d.clicks || {}).forEach(k => { s.clicks[k] = (s.clicks[k] || 0) + (+d.clicks[k] || 0); });
           break;
         case 'cart':
@@ -238,7 +241,7 @@
       visits, visitors: visitors.size, returning, pages, bounces,
       avgDur: durN ? durSum / durN : 0, avgScroll: scrollN ? scrollSum / scrollN : 0,
       byDay, devices, refs, hours, dwell, reach, clicks, products,
-      funnel: [visits, list.filter(s => (s.dwell.shop || 0) >= 2).length, list.filter(s => s.added).length,
+      funnel: [visits, list.filter(s => (s.dwell.shop || 0) >= 2 || (s.dwell.product || 0) >= 2).length, list.filter(s => s.added).length,
                list.filter(s => s.checkout).length, list.filter(s => s.ordered).length],
       abandoned, abandonedValue: abandoned.reduce((a, s) => a + s.cartTotal, 0)
     };
@@ -816,7 +819,7 @@
 
   function viewStats() {
     const st = S.stats;
-    const fLabels = ['Посетиха сайта', 'Разгледаха магазина', 'Сложиха в кошницата', 'Отвориха поръчката', 'Поръчаха'];
+    const fLabels = ['Посетиха сайта', 'Разгледаха продуктите', 'Сложиха в кошницата', 'Отвориха поръчката', 'Поръчаха'];
     const funnel = st.funnel.map((v, i) => ({ label: fLabels[i], v, text: num(v), sub: i ? pct(v, st.funnel[i - 1]) + '% от предната стъпка' : '100%' }));
     const hoursPts = st.hours.map((v, h) => ({ label: pad(h), tip: pad(h) + ':00–' + pad(h) + ':59', v }));
     return `<div class="tiles">
