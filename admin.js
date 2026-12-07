@@ -729,30 +729,63 @@
   const REV_ST = { pending: ['Чака одобрение', 'new'], approved: ['Публикуван', 'ok'], hidden: ['Скрит', 'off'] };
   const starsTxt = n => '★'.repeat(+n || 0) + '☆'.repeat(5 - (+n || 0));
   const productName = id => { const p = S.products.find(x => x.id === id); return p ? (p.category === 'variety' ? 'Ябълки ' + p.name : p.name) : 'Изтрит продукт'; };
+  /* Откъде е дошъл отзивът: 'mail' — след имейла с покана, 'hand' — след съобщение, което сте копирали / пратили
+     по Viber или SMS, 'self' — без покана. Ако клиентът е получил и двете, брои се последното преди отзива. */
+  const REV_FROM = { mail: ['★ От имейл поканата', ' mailmark--rv'], hand: ['✆ От ваше съобщение', ' mailmark--hand'], self: ['Без покана', ''] };
+  function revOrigin(r, o) {
+    o = o || S.orders.find(x => x.id === r.order_id);
+    if (!o) return '';
+    const t = Date.parse(r.created_at) || Date.now();
+    const before = v => { const d = v ? Date.parse(v) : 0; return d && d <= t ? d : 0; };
+    const mail = before(o.review_invited_at), hand = before(o.review_shared_at);
+    return !mail && !hand ? 'self' : mail >= hand ? 'mail' : 'hand';
+  }
+  /* колко покани са довели до отзив (по поръчки — един клиент може да оцени няколко продукта) */
+  function inviteStats() {
+    const got = { mail: new Set(), hand: new Set(), self: new Set() };
+    S.reviews.forEach(r => { const k = revOrigin(r); if (k) got[k].add(r.order_id); });
+    return {
+      mail: { sent: S.orders.filter(o => o.review_invited_at).length, won: got.mail.size },
+      hand: { sent: S.orders.filter(o => o.review_shared_at).length, won: got.hand.size },
+      self: got.self.size
+    };
+  }
   function viewReviews() {
-    const f = S.revFilter || 'pending', all = S.reviews;
+    const f = S.revFilter || 'pending', src = S.revSrc || 'all', all = S.reviews;
     const counts = { all: all.length }; all.forEach(r => { counts[r.status] = (counts[r.status] || 0) + 1; });
     const pub = all.filter(r => r.status === 'approved');
     const avg = pub.length ? pub.reduce((a, r) => a + +r.rating, 0) / pub.length : 0;
-    const list = all.filter(r => f === 'all' || r.status === f);
+    const inStatus = all.filter(r => f === 'all' || r.status === f);
+    const srcCounts = { all: inStatus.length }; inStatus.forEach(r => { const k = revOrigin(r); if (k) srcCounts[k] = (srcCounts[k] || 0) + 1; });
+    const list = inStatus.filter(r => src === 'all' || revOrigin(r) === src);
     const chips = [['pending', 'Чакат одобрение'], ['approved', 'Публикувани'], ['hidden', 'Скрити'], ['all', 'Всички']];
+    const srcChips = [['all', 'Всички'], ['mail', 'От имейл поканата'], ['hand', 'От ваше съобщение'], ['self', 'Без покана']];
+    const inv = inviteStats();
+    const orders = n => num(n) + (n === 1 ? ' поръчка' : ' поръчки');
+    const share = x => x.sent ? String(pct(x.won, x.sent)).replace('.', ',') + '%' : '—';
     return `<div class="tiles">
         <div class="tile"><span class="tile__label">Чакат одобрение</span><span class="tile__value">${num(counts.pending || 0)}</span><span class="tile__sub">не се виждат на сайта</span></div>
         <div class="tile"><span class="tile__label">Публикувани</span><span class="tile__value">${num(pub.length)}</span><span class="tile__sub">на страниците на продуктите</span></div>
         <div class="tile"><span class="tile__label">Средна оценка</span><span class="tile__value">${pub.length ? avg.toFixed(1).replace('.', ',') : '—'}</span><span class="tile__sub">от публикуваните</span></div>
+        <div class="tile" title="Колко от клиентите, получили автоматичния имейл с покана, са оставили отзив след него"><span class="tile__label">Отзив след имейл</span><span class="tile__value">${share(inv.mail)}</span><span class="tile__sub">${inv.mail.sent ? num(inv.mail.won) + ' от ' + num(inv.mail.sent) + ' изпратени покани' : 'още няма изпратени покани'}</span></div>
+        <div class="tile" title="Колко от клиентите, на които сте копирали или пратили съобщението за отзив (Viber, SMS), са оставили отзив след него"><span class="tile__label">Отзив след съобщение</span><span class="tile__value">${share(inv.hand)}</span><span class="tile__sub">${inv.hand.sent ? num(inv.hand.won) + ' от ' + num(inv.hand.sent) + ' съобщения' : 'още няма пратени съобщения'}${inv.self ? ' · без покана: ' + orders(inv.self) : ''}</span></div>
       </div>
       <div class="card"><div class="card__head"><div class="chips">${chips.map(c => `<button class="chip${f === c[0] ? ' active' : ''}" data-rvf="${c[0]}">${esc(c[1])}<b>${num(counts[c[0]] || 0)}</b></button>`).join('')}</div></div>
+      <div class="chips" style="margin-bottom:.9rem" aria-label="Откъде е дошъл отзивът">${srcChips.map(c => `<button class="chip${src === c[0] ? ' active' : ''}" data-rvsrc="${c[0]}">${esc(c[1])}<b>${num(srcCounts[c[0]] || 0)}</b></button>`).join('')}</div>
       <p class="note">Отзив може да остави само клиент с доставена поръчка на продукта (проверка по телефона или по личния линк от имейла). Публикувайте и отрицателните — скривайте само обидни, рекламни или с лични данни. Така пише на сайта („Как проверяваме отзивите“) и така изисква законът.</p></div>
       ${list.length ? '<div class="msgs">' + list.map(revCard).join('') + '</div>' : `<div class="card"><div class="empty">${f === 'pending' ? 'Няма отзиви, които чакат одобрение.' : 'Няма отзиви тук.'}</div></div>`}`;
   }
   function revCard(r) {
     const o = S.orders.find(x => x.id === r.order_id);
+    const from = REV_FROM[revOrigin(r, o)];
+    const via = from === REV_FROM.hand && o.review_shared_via && o.review_shared_via !== 'copy' ? ' (' + (SHARED_VIA[o.review_shared_via] || o.review_shared_via) + ')' : '';
+    const when = from === REV_FROM.mail ? o.review_invited_at : from === REV_FROM.hand ? o.review_shared_at : '';
     return `<article class="msg rev${r.status === 'pending' ? ' msg--new' : ''}">
       <div class="msg__head"><span><span class="rev__stars" aria-label="${esc(r.rating)} от 5">${starsTxt(r.rating)}</span> <b>${esc(r.author)}</b> · ${esc(productName(r.product_id))}</span>
         <span class="note">${esc(fmtDT(r.created_at))} ${badge(REV_ST, r.status)}</span></div>
       ${r.body ? `<p class="msg__text">${esc(r.body)}</p>` : '<p class="note">(само оценка, без текст)</p>'}
       ${r.photo_url ? `<a href="${esc(r.photo_url)}" target="_blank" rel="noopener"><img class="rev__photo" src="${esc(r.photo_url)}" alt="Снимка към отзива" loading="lazy"></a>` : ''}
-      <p class="note">Потвърдена покупка: ${o ? `<button class="linkbtn" data-order="${esc(o.id)}">поръчка ${esc(o.code)}</button> · ${esc(o.customer_name)}` : 'поръчката е изтрита'} · ${r.source === 'link' ? 'с личния линк' : 'с телефона от поръчката'}</p>
+      <p class="note">Потвърдена покупка: ${o ? `<button class="linkbtn" data-order="${esc(o.id)}">поръчка ${esc(o.code)}</button> · ${esc(o.customer_name)}` : 'поръчката е изтрита'} · ${r.source === 'link' ? 'с личния линк' : 'с телефона от поръчката'}${from ? ` <span class="mailmark${from[1]}" title="${when ? esc((from === REV_FROM.mail ? 'Имейлът с покана е пратен на ' : 'Съобщението е от ') + fmtDT(when)) : 'Клиентът не е получавал покана преди отзива'}">${esc(from[0] + via)}</span>` : ''}</p>
       <label class="field">Отговор от вас (вижда се под отзива)<textarea id="rvReply-${esc(r.id)}" maxlength="2000" rows="2">${esc(r.reply || '')}</textarea></label>
       <div class="msg__foot">
         ${r.status !== 'approved' ? `<button class="btn btn--green btn--sm" data-rvst="${esc(r.id)}" data-st="approved">Публикувай</button>` : ''}
@@ -1886,7 +1919,7 @@
   function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
 
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-view],[data-go],[data-range],[data-order],[data-sub],[data-close-drawer],[data-ofilter],[data-csv],[data-xlsx],[data-ics],[data-cal],[data-deliver],[data-ostatus],[data-onote],[data-odel],[data-sstatus],[data-ssave],[data-sdel],[data-msgread],[data-msgdel],[data-push],[data-install],[data-product],[data-pnew],[data-psave],[data-pdel],[data-plan],[data-plnew],[data-plsave],[data-pldel],[data-bnsave],[data-otab],[data-oper],[data-ocalled],[data-rvf],[data-rvst],[data-rvreply],[data-rvdel],[data-rvlink],[data-rvcopy],[data-rvsent],[data-cf],[data-cgen],[data-ccopy],[data-ccopyall],[data-ctoggle],[data-cedit],[data-csave],[data-cdel],[data-cxlsx],[data-rvsetsave]');
+    const t = e.target.closest('[data-view],[data-go],[data-range],[data-order],[data-sub],[data-close-drawer],[data-ofilter],[data-csv],[data-xlsx],[data-ics],[data-cal],[data-deliver],[data-ostatus],[data-onote],[data-odel],[data-sstatus],[data-ssave],[data-sdel],[data-msgread],[data-msgdel],[data-push],[data-install],[data-product],[data-pnew],[data-psave],[data-pdel],[data-plan],[data-plnew],[data-plsave],[data-pldel],[data-bnsave],[data-otab],[data-oper],[data-ocalled],[data-rvf],[data-rvsrc],[data-rvst],[data-rvreply],[data-rvdel],[data-rvlink],[data-rvcopy],[data-rvsent],[data-cf],[data-cgen],[data-ccopy],[data-ccopyall],[data-ctoggle],[data-cedit],[data-csave],[data-cdel],[data-cxlsx],[data-rvsetsave]');
     if (!t) return;
     const ds = t.dataset;
     if (ds.view || ds.go) { if (ds.go) closeDrawer(); S.view = ds.view || ds.go; try { history.replaceState(null, '', '#' + S.view); } catch (err) {} render(); window.scrollTo(0, 0); }
@@ -1926,6 +1959,7 @@
     else if (ds.msgread) guard(D.update('messages', ds.msgread, { status: 'read' })).then(() => { patchLocal(S.msgs, ds.msgread, { status: 'read' }); render(); });
     else if (ds.msgdel) { if (confirm('Да изтрия ли това запитване?')) guard(D.remove('messages', ds.msgdel)).then(() => { S.msgs = S.msgs.filter(m => m.id !== ds.msgdel); render(); }); }
     else if (ds.rvf) { S.revFilter = ds.rvf; render(); }
+    else if (ds.rvsrc) { S.revSrc = ds.rvsrc; render(); }
     else if (ds.rvst) {
       const patch = { status: ds.st, updated_at: new Date().toISOString() };
       guard(D.update('reviews', ds.rvst, patch)).then(() => { patchLocal(S.reviews, ds.rvst, patch); render(); toast(ds.st === 'approved' ? 'Отзивът е публикуван на сайта' : 'Отзивът е скрит от сайта'); });
