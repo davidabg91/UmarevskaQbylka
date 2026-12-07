@@ -547,7 +547,7 @@ function cartSnapshot() {
 function trackCart(action, item) {
   if (!window.UMTrack) return;
   const s = cartSnapshot();
-  if (item) { s.item = item.name; s.qty = item.qty; }
+  if (item) { s.item = item.name; s.qty = item.qty; s.price = item.unitPrice; }
   UMTrack.event('cart', action, s);
 }
 
