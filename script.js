@@ -75,8 +75,11 @@ const umAfterIntro = fn => { const w = introBusyUntil - performance.now(); if (w
     if (loaded) return;
     loaded = true;
     /* ябълката (2,05 с) + входът на hero; през това време не се рисува нищо тежко */
-    introBusyUntil = performance.now() + (FX ? (INNER ? 1600 : 3900) : 0);
+    const introMs = FX ? (INNER ? 1600 : 3900) : 0;
+    introBusyUntil = performance.now() + introMs;
     document.dispatchEvent(new Event('preloaderDone'));
+    /* край на входа: чак тогава излиза лентата за бисквитките (um-track.js) */
+    setTimeout(() => { window.umIntroDone = true; document.dispatchEvent(new Event('introDone')); }, Math.max(introMs, 500));
     if (preloader) {
       preloader.classList.add('fade-out');
       document.body.classList.remove('loading');

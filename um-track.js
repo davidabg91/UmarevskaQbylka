@@ -41,8 +41,9 @@
     try { localStorage.removeItem('um_vid'); sessionStorage.removeItem('um_sid'); } catch (e) {}
     dropCookie('_fbp'); dropCookie('_fbc');
   }
-  var started = false, pixelOn = false, bar = null;
+  var started = false, pixelOn = false, bar = null, answered = false;
   function decide(yes) {
+    answered = true;
     try {
       localStorage.setItem('um_consent', yes ? 'yes' : 'no');
       if (yes) localStorage.setItem('um_consent_ads', '1'); else localStorage.removeItem('um_consent_ads');
@@ -102,6 +103,15 @@
     bar.querySelector('.consent__no').addEventListener('click', function () { decide(false); });
     document.body.appendChild(bar);
   }
+  /* Лентата излиза чак след входната анимация (script.js съобщава края ѝ с „introDone“) — иначе се показва
+     през ябълката и върху входа на началния екран. Таванът е за случай, че script.js не тръгне. */
+  function askBar() {
+    if (window.umIntroDone || !document.getElementById('preloader')) return showBar();
+    var done = false;
+    function go() { if (done) return; done = true; if (!answered) showBar(); }
+    document.addEventListener('introDone', go);
+    setTimeout(go, 25000);
+  }
   document.addEventListener('click', function (e) {
     var a = e.target && e.target.closest ? e.target.closest('[data-consent-open]') : null;
     if (a) { e.preventDefault(); showBar(); }
@@ -109,14 +119,14 @@
   if (bot || (off && !test)) return;
   var c = choice();
   if (off) {                                /* проверка на Pixel-а от собственика: само Pixel, без статистика */
-    if (c === 'yes' && adsOk()) pixel(); else showBar();
+    if (c === 'yes' && adsOk()) pixel(); else askBar();
     return;
   }
   if (c === 'yes') {
     started = true; start();
-    if (adsOk()) pixel(); else showBar();   /* съгласие отпреди рекламата: питаме отново, дотогава без Pixel */
+    if (adsOk()) pixel(); else askBar();    /* съгласие отпреди рекламата: питаме отново, дотогава без Pixel */
   }
-  else { forget(); if (c !== 'no' || test) showBar(); }
+  else { forget(); if (c !== 'no' || test) askBar(); }
 
   function start() {
   function rid() { return Math.random().toString(36).slice(2, 10) + Date.now().toString(36); }

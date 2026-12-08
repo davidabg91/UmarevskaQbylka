@@ -1208,6 +1208,8 @@ html.inner.fx .preloader.fade-out .preloader__content{opacity:0;transform:transl
 /* --- лента за съгласие за статистиката --- */
 .consent{position:fixed;left:16px;bottom:16px;z-index:900;width:min(420px,calc(100vw - 32px));padding:1.1rem 1.2rem;border-radius:18px;background:#fffdf9;color:var(--ink);
   border:1px solid var(--line);box-shadow:0 24px 50px -20px rgba(0,0,0,.45);font-size:.9rem;line-height:1.5}
+html.fx .consent{animation:consentIn .55s cubic-bezier(.2,.7,.2,1) both}
+@keyframes consentIn{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
 .consent p{margin:0 0 .9rem;color:var(--muted)}
 .consent strong{display:block;color:var(--ink);font-size:1rem;margin-bottom:.25rem}
 .consent a{color:var(--green);font-weight:700;text-decoration:underline;text-underline-offset:2px}
