@@ -1671,6 +1671,17 @@
     const trouble = real.filter(s => s.final && !s.delivered_at);
     const setup = cfg && (!cfg.settings.sender.name || !Object.keys(SHIPPERS).some(k => (cfg.accounts[k] || {}).set));
     const ord = id => S.orders.find(o => o.id === id);
+    /* Анулираните са в отделен списък: редът отваря поръчката, а тя е със статуса на новата си товарителница —
+       смесени с останалите изглеждаха като „анулирана“ пратка на изпратена или завършена поръчка. */
+    const active = list.filter(liveShip), off = list.filter(s => !liveShip(s));
+    const heir = s => S.shipments.filter(x => x.order_id === s.order_id && liveShip(x) && x.created_at > s.created_at).sort((a, b) => (a.created_at < b.created_at ? -1 : 1))[0];
+    const head = '<div class="tablewrap"><table><thead><tr><th>Създадена</th><th>Поръчка</th><th>Куриер и номер</th><th>Статус</th><th class="num">Нал. платеж</th><th class="num">Доставка</th></tr></thead><tbody>';
+    const row = s => { const o = ord(s.order_id), h = s.cancelled_at ? heir(s) : null; return `<tr class="rowlink${s.cancelled_at ? ' ship--off' : ''}" ${o ? `data-sorder="${esc(o.id)}"` : ''} tabindex="0">
+            <td>${esc(fmtDT(s.created_at))}</td>
+            <td>${o ? esc(o.customer_name) + `<small class="mono">${esc(o.code)}</small>` : '<span class="note">изтрита поръчка</span>'}</td>
+            <td>${esc(COURIER[s.courier] || s.courier)}<small class="mono">${esc(s.number)}${s.env === 'demo' ? ' · тест' : ''}${s.manual ? ' · ръчно' : ''}</small></td>
+            <td>${shipBadge(s)}${s.cancelled_at ? `<small>${h ? 'заменена с ' + esc(COURIER[h.courier] || h.courier) + ' № <span class="mono">' + esc(h.number) + '</span>' : 'без нова товарителница'}</small>` : s.events && s.events.length ? `<small>${esc(s.events[s.events.length - 1].place || '')}</small>` : ''}</td>
+            <td class="num">${s.cod_amount ? money(s.cod_amount) : '—'}</td><td class="num">${s.price != null ? cur(s.price, s.currency) : '—'}</td></tr>`; };
     return officeWaitCard(officeWaits()) + `${setup ? `<div class="card remind"><div class="card__head"><h2>Свържете куриерите</h2><button class="btn btn--green btn--sm" data-scfg>Настройки на куриерите</button></div>
         <p class="note">За истински товарителници въведете данните на подателя и акаунтите си в e-Econt, Спиди и Pigeon Express. Дотогава Еконт работи в тестов режим — пробните товарителници не са истински.</p></div>` : ''}
       <div class="tiles">
@@ -1682,15 +1693,12 @@
       <div class="card"><div class="card__head"><h2>Всички пратки</h2><div class="actions">
           <button class="btn btn--ghost btn--sm" data-srefresh>Обнови статусите</button>
           <button class="btn btn--ghost btn--sm" data-scfg>Настройки на куриерите</button></div></div>
-        ${list.length ? `<div class="tablewrap"><table><thead><tr><th>Създадена</th><th>Поръчка</th><th>Куриер и номер</th><th>Статус</th><th class="num">Нал. платеж</th><th class="num">Доставка</th></tr></thead><tbody>` +
-          list.map(s => { const o = ord(s.order_id); return `<tr class="rowlink" ${o ? `data-sorder="${esc(o.id)}"` : ''} tabindex="0">
-            <td>${esc(fmtDT(s.created_at))}</td>
-            <td>${o ? esc(o.customer_name) + `<small class="mono">${esc(o.code)}</small>` : '<span class="note">изтрита поръчка</span>'}</td>
-            <td>${esc(COURIER[s.courier] || s.courier)}<small class="mono">${esc(s.number)}${s.env === 'demo' ? ' · тест' : ''}${s.manual ? ' · ръчно' : ''}</small></td>
-            <td>${shipBadge(s)}${s.events && s.events.length ? `<small>${esc(s.events[s.events.length - 1].place || '')}</small>` : ''}</td>
-            <td class="num">${s.cod_amount ? money(s.cod_amount) : '—'}</td><td class="num">${s.price != null ? cur(s.price, s.currency) : '—'}</td></tr>`; }).join('') + '</tbody></table></div>'
-          : '<div class="empty">Още няма товарителници. Отворете поръчка и натиснете „Създай товарителница“.</div>'}
-        <p class="note" style="margin-top:1rem">Статусите се обновяват сами 4 пъти на ден и при отваряне на тази страница. Цената на доставката се плаща от получателя.</p></div>`;
+        ${active.length ? head + active.map(row).join('') + '</tbody></table></div>'
+          : `<div class="empty">${off.length ? 'Няма действащи товарителници.' : 'Още няма товарителници. Отворете поръчка и натиснете „Създай товарителница“.'}</div>`}
+        <p class="note" style="margin-top:1rem">Статусите се обновяват сами 4 пъти на ден и при отваряне на тази страница. Цената на доставката се плаща от получателя.</p></div>
+      ${off.length ? `<div class="card"><details class="lbmore"><summary>Анулирани товарителници (${off.length})</summary>
+        <p class="note">Товарителници, които сте анулирали. Не са пратки на път и не влизат в сметките горе. Редът отваря поръчката — тя е със статуса на новата си товарителница.</p>
+        ${head + off.map(row).join('')}</tbody></table></div></details></div>` : ''}`;
   }
 
   /* --- настройки на куриерите --- */
