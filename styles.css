@@ -215,6 +215,12 @@ html.fx .hero__hat{transition:transform 1s cubic-bezier(.34,1.5,.64,1) 1.15s,opa
 html.fx:not(.ready) .hero__hat{opacity:0;transform:translateY(-.5em) rotate(-25deg)}
 .snow{position:fixed;inset:0;width:100%;height:100%;z-index:58;pointer-events:none;opacity:0;transition:opacity 2.5s ease}
 .snow.on{opacity:1}
+/* натрупан сняг върху бутоните: бутонът вече не изрязва съдържанието си, затова отблясъкът
+   при посочване се плъзга чрез background-position вътре в самия бутон, вместо да излиза извън него */
+.btn--snow{overflow:visible}
+.btn--snow::before{border-radius:inherit;transform:none!important;background-size:300% 100%;background-position:100% 0;transition:background-position .8s var(--ease)}
+.btn--snow:hover::before{background-position:0 0}
+.btn-snow{position:absolute;z-index:2;pointer-events:none;overflow:visible;filter:drop-shadow(0 0 .5px rgba(52,72,100,.42)) drop-shadow(0 -1px 1.5px rgba(52,72,100,.1))}
 .ch{display:inline-block}
 .hero__word--gold .ch{
   background:linear-gradient(100deg,#c9972a,#f1cb62 28%,#fff1bd 50%,#eec158 72%,#c9972a);

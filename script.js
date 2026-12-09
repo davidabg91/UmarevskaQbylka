@@ -1826,3 +1826,107 @@ renderCart();
   const go = () => umAfterIntro(start);
   if (introBusyUntil) go(); else document.addEventListener('preloaderDone', go, { once: true });
 })();
+
+/* ---------- НАТРУПАН СНЯГ ВЪРХУ БУТОНИТЕ (Коледа) ----------
+   За всеки бутон се рисува SVG „шапка“ от сняг по истинската му форма: снегът е най-дебел по равния горен ръб
+   и изтънява към заоблените краища, където склонът е стръмен; горната повърхност е на неравни бучки,
+   отпред леко се надвесва над лицето на бутона и хвърля мека сянка върху него. Формата се пресмята
+   отново при промяна на размера; случайността е „посята“ от текста, за да не прескача. */
+(function buttonSnow() {
+  if (!XMAS) return;
+  const NS = 'http://www.w3.org/2000/svg';
+  let uid = 0;
+  const hash = str => { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
+  const rng = seed => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+  /* гладка крива през точките (Catmull-Rom → кубични Безие) */
+  const curve = (pts, move) => {
+    let d = move ? 'M' + pts[0][0].toFixed(2) + ' ' + pts[0][1].toFixed(2) : 'L' + pts[0][0].toFixed(2) + ' ' + pts[0][1].toFixed(2);
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+      d += 'C' + (p1[0] + (p2[0] - p0[0]) / 6).toFixed(2) + ' ' + (p1[1] + (p2[1] - p0[1]) / 6).toFixed(2) + ' '
+             + (p2[0] - (p3[0] - p1[0]) / 6).toFixed(2) + ' ' + (p2[1] - (p3[1] - p1[1]) / 6).toFixed(2) + ' '
+             + p2[0].toFixed(2) + ' ' + p2[1].toFixed(2);
+    }
+    return d;
+  };
+
+  function build(btn) {
+    const W = btn.offsetWidth, H = btn.offsetHeight;
+    if (W < 40 || H < 24) return;
+    if (btn._snowSize === W + 'x' + H) return;
+    btn._snowSize = W + 'x' + H;
+    const cs = getComputedStyle(btn);
+    const b = parseFloat(cs.borderTopWidth) || 0;
+    const R = Math.min(H / 2, W / 2, parseFloat(cs.borderTopLeftRadius) || 0);
+    const T = Math.max(4, Math.min(8.5, H * .15));          /* най-голяма дебелина на снега */
+    const rand = rng(hash((btn.textContent || '').trim() + '|' + Math.round(W / 8)));
+    const waves = [70, 33, 15, 7].map((len, i) => ({ k: 2 * Math.PI / (len * (.8 + rand() * .4)), ph: rand() * 6.28, a: [.17, .12, .08, .045][i] }));
+    const lumps = Array.from({ length: 2 + Math.floor(rand() * 3) }, () => ({ x: R + rand() * Math.max(1, W - 2 * R), w: 7 + rand() * 16, a: .18 + rand() * .3 }));
+    const drips = Array.from({ length: 1 + Math.floor(rand() * 3) }, () => ({ x: R + 6 + rand() * Math.max(1, W - 2 * R - 12), w: 3 + rand() * 5, a: 1.3 + rand() * 2.2 }));
+    const noise = x => waves.reduce((s, w) => s + Math.sin(x * w.k + w.ph) * w.a, 0)
+                     + lumps.reduce((s, l) => s + l.a * Math.exp(-((x - l.x) ** 2) / (2 * l.w * l.w)), 0);
+    const edge = x => {                                       /* горният ръб на бутона и колко е полегат там */
+      const dx = x < R ? R - x : x > W - R ? x - (W - R) : 0;
+      const c = R ? Math.sqrt(Math.max(0, 1 - (dx / R) ** 2)) : 1;
+      return { y: R - R * c, c };
+    };
+    const top = [], lip = [];
+    for (let x = 0; x <= W; x += 2) {
+      const e = edge(x), tp = smooth(.66, .985, e.c);   /* по стръмното на заоблените краища сняг не се задържа */
+      if (tp < .02) continue;
+      const th = T * Math.sqrt(tp) * Math.max(.35, .8 + noise(x));   /* корен → заоблени, а не изтънели краища */
+      const hang = tp * (1.1 + .9 * (Math.sin(x * .19 + waves[2].ph) * .5 + .5))
+                 + drips.reduce((s, d) => s + d.a * Math.exp(-((x - d.x) ** 2) / (2 * d.w * d.w)), 0) * tp;
+      top.push([x - b, e.y - th - b]);
+      lip.push([x - b, e.y + hang - b]);
+    }
+    if (top.length < 4) return;
+    const shape = curve(top, true) + curve(lip.reverse(), false) + 'Z';
+
+    const id = 'bsn' + (++uid);
+    const P = 6, up = T * 1.6 + P;
+    const svg = btn._snow || document.createElementNS(NS, 'svg');
+    svg.setAttribute('class', 'btn-snow');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    const vw = W + 2 * P, vh = up + 9 + P;
+    svg.setAttribute('viewBox', (-b - P) + ' ' + (-b - up) + ' ' + vw + ' ' + vh);
+    svg.style.cssText = 'left:' + (-b - P) + 'px;top:' + (-b - up) + 'px;width:' + vw + 'px;height:' + vh + 'px';
+    let crumbs = '';
+    if (W > 110) for (let i = 0, n = Math.floor(rand() * 3); i < n; i++) {
+      const cx = R + rand() * (W - 2 * R), r = .7 + rand() * .7, cy = 3.2 + rand() * 3.5;
+      crumbs += '<circle cx="' + (cx - b).toFixed(1) + '" cy="' + (cy + .7 - b).toFixed(1) + '" r="' + r.toFixed(2) + '" fill="#0d1622" opacity=".22"/>'
+              + '<circle cx="' + (cx - b).toFixed(1) + '" cy="' + (cy - b).toFixed(1) + '" r="' + r.toFixed(2) + '" fill="#f3f6fa"/>';
+    }
+    svg.innerHTML =
+      '<defs>'
+      + '<clipPath id="' + id + 'c"><rect x="' + (-b) + '" y="' + (-b) + '" width="' + W + '" height="' + H + '" rx="' + R + '"/></clipPath>'
+      + '<linearGradient id="' + id + 'g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".5" stop-color="#f6f9fc"/><stop offset=".8" stop-color="#e1e9f1"/><stop offset="1" stop-color="#c2cedb"/></linearGradient>'
+      + '<filter id="' + id + 's" x="-10%" y="-50%" width="120%" height="200%"><feGaussianBlur stdDeviation="1.3"/></filter>'
+      + '<filter id="' + id + 't" x="0" y="0" width="100%" height="100%">'
+      +   '<feGaussianBlur in="SourceGraphic" stdDeviation=".3" result="soft"/>'
+      +   '<feTurbulence type="fractalNoise" baseFrequency="1.15" numOctaves="2" seed="' + Math.floor(rand() * 99) + '" result="n"/>'
+      +   '<feColorMatrix in="n" type="matrix" values="0 0 0 0 .5  0 0 0 0 .6  0 0 0 0 .72  0 0 0 3.2 -2.05" result="grain"/>'
+      +   '<feComposite in="grain" in2="soft" operator="in" result="g2"/>'
+      +   '<feMerge><feMergeNode in="soft"/><feMergeNode in="g2"/></feMerge>'
+      + '</filter>'
+      + '</defs>'
+      + '<g clip-path="url(#' + id + 'c)"><path d="' + shape + '" fill="#0b1420" opacity=".34" filter="url(#' + id + 's)" transform="translate(0 1.8)"/></g>'
+      + crumbs
+      + '<path d="' + shape + '" fill="url(#' + id + 'g)" filter="url(#' + id + 't)"/>';
+    if (!btn._snow) { btn._snow = svg; btn.classList.add('btn--snow'); btn.appendChild(svg); }
+  }
+
+  const ro = 'ResizeObserver' in window ? new ResizeObserver(es => es.forEach(e => build(e.target))) : null;
+  const scan = () => document.querySelectorAll('.btn').forEach(btn => {
+    if (btn._snowSeen || btn.closest('.consent')) return;
+    btn._snowSeen = true;
+    if (ro) ro.observe(btn); else build(btn);
+  });
+  scan();
+  let queued = false;
+  new MutationObserver(() => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; scan(); }); })
+    .observe(document.body, { childList: true, subtree: true });
+  if (document.fonts) document.fonts.ready.then(() => document.querySelectorAll('.btn--snow').forEach(build));
+})();
