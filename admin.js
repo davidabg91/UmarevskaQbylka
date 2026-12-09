@@ -1005,13 +1005,47 @@
         : XMAS_ITEMS.some(it => value[it[0]]) ? 'Запазено — вижда се на сайта при презареждане' : 'Запазено — всички елементи са махнати');
     });
   }
-  /* „НОВО“ на таба „Коледа“: свети 2 дни от първото отваряне на панела на това устройство */
+  /* „НОВО“ на таба „Коледа“ (последен в менюто): свети 2 дни от първото отваряне на панела на това устройство */
   (function navNew() {
     const KEY = 'um_admin_new_xmas', DAYS = 2;
     let since = +localStorage.getItem(KEY);
     if (!since) { since = Date.now(); try { localStorage.setItem(KEY, String(since)); } catch (e) {} }
     if (Date.now() - since > DAYS * 864e5) return;
-    document.querySelectorAll('[data-new-until]').forEach(b => { b.classList.add('is-new'); const n = b.querySelector('.nav-new'); if (n) n.hidden = false; });
+    const tabs = Array.from(document.querySelectorAll('[data-new-until]'));
+    tabs.forEach(b => { b.classList.add('is-new'); const n = b.querySelector('.nav-new'); if (n) n.hidden = false; });
+    /* новият таб е последен в менюто. Ако менюто не се побира (телефон: лента, плъзга се надясно; компютър с нисък
+       екран: колона, плъзга се надолу), докато табът не се види за първи път краят на менюто свети с „НОВО ›“;
+       докосване → менюто отива до таба */
+    const nav = document.getElementById('nav'), hint = document.getElementById('navHint'), SEEN = KEY + '_seen', tab = tabs[0];
+    if (!nav || !hint || !tab || localStorage.getItem(SEEN)) return;
+    let ro = null;
+    const seen = () => {
+      try { localStorage.setItem(SEEN, '1'); } catch (e) {}
+      hint.hidden = true; nav.removeEventListener('scroll', check); removeEventListener('resize', check); if (ro) ro.disconnect();
+    };
+    function check() {
+      const across = nav.scrollWidth > nav.clientWidth + 2, down = !across && nav.scrollHeight > nav.clientHeight + 2;
+      if (!across && !down) { hint.hidden = true; return; }                                  /* всичко се побира: табът се вижда */
+      const n = nav.getBoundingClientRect(), t = tab.getBoundingClientRect();
+      if (!t.width) { hint.hidden = true; return; }                                           /* панелът още е скрит (вход) */
+      const seenNow = across
+        ? t.left >= n.left && (t.right <= n.right - 8 || nav.scrollLeft >= nav.scrollWidth - nav.clientWidth - 2)
+        : t.top >= n.top && (t.bottom <= n.bottom - 8 || nav.scrollTop >= nav.scrollHeight - nav.clientHeight - 2);
+      if (seenNow) return seen();
+      hint.hidden = false;
+      hint.classList.toggle('nav-hint--right', across); hint.classList.toggle('nav-hint--down', down);
+      hint.setAttribute('aria-label', 'Ново в менюто: плъзнете ' + (across ? 'надясно' : 'надолу'));
+      const p = hint.offsetParent; if (!p) return;
+      const o = p.getBoundingClientRect(), b = nav.firstElementChild.getBoundingClientRect();
+      if (across) Object.assign(hint.style, { top: (b.top - o.top) + 'px', height: b.height + 'px', left: '', right: '0px', width: '' });
+      else Object.assign(hint.style, { top: (n.bottom - o.top - 46) + 'px', height: '46px', left: (n.left - o.left) + 'px', right: '', width: n.width + 'px' });
+    }
+    nav.addEventListener('scroll', check, { passive: true });
+    addEventListener('resize', check);
+    tab.addEventListener('click', seen);
+    hint.addEventListener('click', () => nav.scrollTo({ left: nav.scrollWidth, top: nav.scrollHeight, behavior: 'smooth' }));
+    requestAnimationFrame(check);
+    if ('ResizeObserver' in window) { ro = new ResizeObserver(check); ro.observe(nav); }    /* лентата се появява чак след вход */
   })();
 
   function saveRvSet() {

@@ -374,3 +374,15 @@ table.codes .linkbtn{font-size:.78rem;color:var(--green)}
 .side__nav button.is-new:not(.active){box-shadow:inset 0 0 0 1px rgba(233,185,73,.55),0 0 16px -4px rgba(233,185,73,.7)}
 @keyframes navNewGlow{0%,100%{box-shadow:0 0 0 1px rgba(255,224,138,.6),0 0 8px rgba(233,185,73,.55)}50%{box-shadow:0 0 0 1px rgba(255,224,138,.9),0 0 18px rgba(233,185,73,1)}}
 @media (prefers-reduced-motion:reduce){.side__nav .nav-new{animation:none}}
+/* светещ знак в края на менюто, докато новият таб не се види за първи път:
+   телефон — менюто е лента, плъзга се надясно; компютър с нисък екран — колоната се плъзга надолу */
+.nav-hint{display:none}
+.nav-hint:not([hidden]){display:flex;align-items:center;gap:.25rem;position:absolute;z-index:2;border:0;cursor:pointer;font:inherit;
+  font-size:.66rem;font-weight:900;letter-spacing:.08em;color:#3a2600;animation:navHintGlow 1.6s ease-in-out infinite}
+.nav-hint--right{justify-content:flex-end;padding:0 .75rem 0 2.6rem;background:linear-gradient(90deg,transparent,rgba(233,185,73,.55) 45%,rgba(233,185,73,.85))}
+.nav-hint--down{justify-content:flex-end;align-items:flex-end;padding:0 .9rem .4rem 0;border-radius:0 0 12px 12px;background:linear-gradient(180deg,transparent,rgba(233,185,73,.55) 50%,rgba(233,185,73,.85))}
+.nav-hint span{font-size:1.05rem;line-height:1;display:inline-block;animation:navHintNudge 1.1s ease-in-out infinite}
+.nav-hint--down span{rotate:90deg}
+@keyframes navHintGlow{0%,100%{filter:drop-shadow(0 0 4px rgba(233,185,73,.5))}50%{filter:drop-shadow(0 0 12px rgba(255,214,110,1))}}
+@keyframes navHintNudge{0%,100%{transform:translateX(0)}50%{transform:translateX(4px)}}
+@media (prefers-reduced-motion:reduce){.nav-hint,.nav-hint span{animation:none}}
