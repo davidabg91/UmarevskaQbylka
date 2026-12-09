@@ -1854,6 +1854,10 @@ renderCart();
   function build(btn) {
     const W = btn.offsetWidth, H = btn.offsetHeight;
     if (W < 40 || H < 24) return;
+    /* бутоните в hero на телефон са един под друг: долният е „под стряха“ на горния и сняг върху него няма */
+    const sheltered = btn.parentElement && btn.parentElement.classList.contains('hero__cta')
+      && Array.from(btn.parentElement.children).some(s => s !== btn && s.classList.contains('btn') && s.offsetTop + s.offsetHeight <= btn.offsetTop + 1);
+    if (sheltered) { if (btn._snow) btn._snow.style.display = 'none'; btn._snowSize = ''; return; }
     if (btn._snowSize === W + 'x' + H) return;
     btn._snowSize = W + 'x' + H;
     const cs = getComputedStyle(btn);
