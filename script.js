@@ -815,7 +815,7 @@ function renderOrderForm() {
   orderPanel.classList.add('modal__panel--form');
   orderPanel.innerHTML = `
     <button class="modal__close" type="button" data-order-close aria-label="Затвори">✕</button>
-    <form class="sub-modal__form order-form" id="orderForm">
+    <form class="sub-modal__form order-form" id="orderForm" novalidate>
       <h3>Завършване на поръчката</h3>
       <p>Оставете данни за връзка — ще ви се обадим за потвърждение.</p>
       <ul class="order-form__items">
@@ -891,6 +891,66 @@ function renderOrderForm() {
   const submitBtn = form.querySelector('button[type="submit"]');
   const block = n => form.querySelector('[data-block="' + n + '"]');
   const st = { token: 0, data: {}, cityMap: new Map(), addrCities: [], addrPick: null, addrAsked: false };
+
+  /* --- непопълнени полета: съобщение под самото поле и над бутона (балончето на браузъра лесно се пропуска на телефон) --- */
+  const FIELD_MSG = {
+    name: ['име', 'Напишете име и фамилия.'],
+    phone: ['телефон', 'Напишете телефон, на който да ви се обадим за потвърждение.'],
+    email: ['имейл (не е правилен)','Имейлът не изглежда правилен — поправете го или оставете полето празно.'],
+    ocity: ['населено място', 'Напишете населеното място и го изберете от списъка.'],
+    ooffice: ['офис', 'Изберете офис или автомат на куриера.'],
+    fcity: ['населено място', 'Напишете населеното място.'],
+    foffice: ['офис', 'Напишете офиса на куриера — име или адрес.'],
+    acity: ['населено място', 'Напишете населеното място за доставката.'],
+    address: ['адрес', 'Напишете адреса — улица, номер, блок, етаж.'],
+    agree: ['отметката за Общите условия', 'Сложете отметка, че сте съгласни с Общите условия и Политиката за поверителност.']
+  };
+  const fieldAnchor = el => el.closest('.sub-modal__row, .combo, .form-consent') || el;
+  function clearInvalid(el) {
+    el.removeAttribute('aria-invalid');
+    el.removeAttribute('aria-describedby');
+    const c = el.closest('.form-consent'); if (c) c.classList.remove('is-invalid');
+    const m = form.querySelector('.field-err[data-for="' + el.name + '"]'); if (m) m.remove();
+  }
+  /* обобщението над бутона — по полетата, които още са червени */
+  function paintMissing() {
+    const bad = Array.from(form.querySelectorAll('[aria-invalid]'));
+    if (!bad.length) { err.hidden = true; return; }
+    const names = bad.map(el => (FIELD_MSG[el.name] || ['поле'])[0]).filter((n, i, a) => a.indexOf(n) === i);
+    err.textContent = bad.length === 1 ? (FIELD_MSG[bad[0].name] || [, 'Попълнете отбелязаното поле.'])[1]
+      : 'Не са попълнени: ' + (names.length > 1 ? names.slice(0, -1).join(', ') + ' и ' + names[names.length - 1] : names[0]) + '. Отбелязахме ги в червено.';
+    err.hidden = false;
+  }
+  function checkForm() {
+    form.querySelectorAll('[aria-invalid]').forEach(clearInvalid);
+    const bad = Array.from(form.elements).filter(el => el.name && el.name !== 'website' && el.willValidate && !el.closest('[hidden]') && !el.checkValidity());
+    if (!bad.length) return true;
+    bad.forEach(el => {
+      const txt = (FIELD_MSG[el.name] || [])[1] || 'Попълнете това поле.';
+      el.setAttribute('aria-invalid', 'true');
+      const c = el.closest('.form-consent'); if (c) c.classList.add('is-invalid');
+      const m = document.createElement('p');
+      m.className = 'field-err'; m.id = 'orderErr-' + el.name; m.dataset.for = el.name; m.textContent = txt;
+      let at = fieldAnchor(el);                       /* няколко съобщения след едно и също място — едно под друго */
+      while (at.nextElementSibling && at.nextElementSibling.classList.contains('field-err')) at = at.nextElementSibling;
+      at.after(m);
+      el.setAttribute('aria-describedby', m.id);
+    });
+    paintMissing();
+    fieldAnchor(bad[0]).scrollIntoView({ block: 'center', behavior: 'smooth' });
+    try { bad[0].focus({ preventScroll: true }); } catch (e) { bad[0].focus(); }
+    return false;
+  }
+  /* поправеното поле губи червеното веднага */
+  const recheck = e => {
+    const el = e.target;
+    if (el.getAttribute && el.getAttribute('aria-invalid') && el.checkValidity()) {
+      clearInvalid(el);
+      paintMissing();
+    }
+  };
+  form.addEventListener('input', recheck);
+  form.addEventListener('change', recheck);
 
   /* --- код за отстъпка: проверка в базата, отстъпката е от цената на продуктите (без доставката) --- */
   const promo = { code: '', percent: 0, busy: false };
@@ -1081,6 +1141,7 @@ function renderOrderForm() {
   form.addEventListener('submit', e => {
     e.preventDefault();
     if (form.website.value) { renderOrderDone(''); return; }      /* капан за ботове */
+    if (!checkForm()) return;
     const delivery = form.delivery.value, courier = delivery === 'pickup' ? null : form.courier.value;
     const picked = delivery === 'office' && !block('office').hidden;      /* офисът е избран от меню */
     const office = picked && st.data[courier] ? st.data[courier].list.find(o => o.code === form.ooffice.value) : null;
