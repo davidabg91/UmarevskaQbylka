@@ -204,6 +204,17 @@ html.fx .hero{position:sticky;top:0;z-index:0}
 .hero__line{display:block;overflow:hidden;padding:.1em .04em .12em;margin:-.1em 0 -.12em}
 .hero__word{display:inline-block;white-space:nowrap}
 .hero__word--gold{color:var(--gold)}
+.hero__hat{display:none}
+html.xmas .hero__line--hat{overflow:visible;clip-path:inset(-3em -1em 0 -1em)}
+html.xmas .hero__word{position:relative}
+/* шапката е сметната по формата на „У“ в Playfair Display: рамото е с плосък връх 0–0.297em, на .162em от горния ръб;
+   периферията (90% от ширината на шапката) е малко по-широка от рамото и го обхваща с .045em отгоре */
+html.xmas .hero__hat{display:block;position:absolute;left:-.041em;top:-.082em;width:.38em;pointer-events:none;transform-origin:50% 80%}
+.hero__hat svg{display:block;width:100%;height:auto;overflow:visible}
+html.fx .hero__hat{transition:transform 1s cubic-bezier(.34,1.5,.64,1) 1.15s,opacity .5s ease 1.15s}
+html.fx:not(.ready) .hero__hat{opacity:0;transform:translateY(-.5em) rotate(-25deg)}
+.snow{position:fixed;inset:0;width:100%;height:100%;z-index:58;pointer-events:none;opacity:0;transition:opacity 2.5s ease}
+.snow.on{opacity:1}
 .ch{display:inline-block}
 .hero__word--gold .ch{
   background:linear-gradient(100deg,#c9972a,#f1cb62 28%,#fff1bd 50%,#eec158 72%,#c9972a);

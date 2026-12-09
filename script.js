@@ -5,6 +5,9 @@ const root = document.documentElement;
 const RM = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const FX = !RM;
 if (FX) root.classList.add('fx');
+/* Коледа: шапка на надписа в hero и лек сняг — само от 1 декември до 7 януари */
+const XMAS = (() => { const d = new Date(), m = d.getMonth(); return m === 11 || (m === 0 && d.getDate() <= 7); })();
+if (XMAS) root.classList.add('xmas');
 const clamp01 = v => Math.min(1, Math.max(0, v));
 
 /* Заглавия: разделяне на думи (маска + изплуване) и на букви за hero */
@@ -36,6 +39,8 @@ const clamp01 = v => Math.min(1, Math.max(0, v));
 
   document.querySelectorAll('.hero__line').forEach((line, li) => {
     line.querySelectorAll('[data-chars]').forEach(word => {
+      const keep = word.querySelector('.hero__hat');
+      if (keep) keep.remove();
       const chars = Array.from(word.textContent.trim());
       word.textContent = '';
       word.style.setProperty('--n', chars.length);
@@ -48,6 +53,7 @@ const clamp01 = v => Math.min(1, Math.max(0, v));
         s.textContent = c;
         word.appendChild(s);
       });
+      if (keep) word.appendChild(keep);
     });
   });
 })();
@@ -1771,4 +1777,52 @@ renderCart();
     document.querySelectorAll('[data-tilt],[data-spot]').forEach(bindTilt);
     window.umBindTilt = function(scope){ scope.querySelectorAll('[data-tilt],[data-spot]').forEach(bindTilt); };
   }
+})();
+
+/* ---------- СНЯГ (коледно настроение) ----------
+   Лек: малко, малки и бавни снежинки в canvas над страницата, без да пречат на кликовете.
+   Тръгва след входната анимация; при „намалено движение“ няма сняг. */
+(function snow() {
+  if (!XMAS || !FX) return;
+  function start() {
+    const c = document.createElement('canvas');
+    c.className = 'snow';
+    c.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(c);
+    const ctx = c.getContext('2d');
+    let W = 0, H = 0, flakes = [], last = performance.now();
+    const make = anyY => {
+      const r = .9 + Math.random() * 1.9;
+      return { x: Math.random() * W, y: anyY ? Math.random() * H : -8, r, vy: .22 + r * .2 + Math.random() * .15,
+               ph: Math.random() * 6.28, sw: .25 + Math.random() * .6, a: .5 + Math.random() * .4 };
+    };
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      W = innerWidth; H = innerHeight;
+      c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const n = Math.round(Math.min(60, Math.max(22, W * H / 30000)));
+      while (flakes.length < n) flakes.push(make(true));
+      flakes.length = n;
+    }
+    function frame(t) {
+      const k = Math.min(3, (t - last) / 16.67); last = t;
+      ctx.clearRect(0, 0, W, H);
+      for (const f of flakes) {
+        f.y += f.vy * k; f.ph += .012 * k; f.x += Math.sin(f.ph) * f.sw * .4 * k;
+        if (f.y > H + 8 || f.x < -10 || f.x > W + 10) Object.assign(f, make(false));
+        /* тънък сивосин ръб — за да се виждат и на светлия фон */
+        ctx.beginPath(); ctx.arc(f.x, f.y, f.r + .7, 0, 6.2832);
+        ctx.fillStyle = 'rgba(110,135,160,' + (f.a * .28).toFixed(3) + ')'; ctx.fill();
+        ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 6.2832);
+        ctx.fillStyle = 'rgba(255,255,255,' + f.a.toFixed(3) + ')'; ctx.fill();
+      }
+      requestAnimationFrame(frame);
+    }
+    resize();
+    addEventListener('resize', resize, { passive: true });
+    requestAnimationFrame(t => { last = t; c.classList.add('on'); frame(t); });
+  }
+  const go = () => umAfterIntro(start);
+  if (introBusyUntil) go(); else document.addEventListener('preloaderDone', go, { once: true });
 })();
