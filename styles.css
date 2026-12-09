@@ -220,6 +220,7 @@ html.fx:not(.ready) .hero__hat{opacity:0;transform:translateY(-.5em) rotate(-25d
 .btn--snow{overflow:visible}
 .btn--snow::before{border-radius:inherit;transform:none!important;background-size:300% 100%;background-position:100% 0;transition:background-position .8s var(--ease)}
 .btn--snow:hover::before{background-position:0 0}
+.hero__eyebrow.btn--snow{position:relative}
 .btn-snow{position:absolute;z-index:2;pointer-events:none;overflow:visible;filter:drop-shadow(0 0 .5px rgba(52,72,100,.42)) drop-shadow(0 -1px 1.5px rgba(52,72,100,.1))}
 .ch{display:inline-block}
 .hero__word--gold .ch{

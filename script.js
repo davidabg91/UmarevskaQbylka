@@ -1859,11 +1859,12 @@ renderCart();
     const cs = getComputedStyle(btn);
     const b = parseFloat(cs.borderTopWidth) || 0;
     const R = Math.min(H / 2, W / 2, parseFloat(cs.borderTopLeftRadius) || 0);
-    const T = Math.max(4, Math.min(8.5, H * .15));          /* най-голяма дебелина на снега */
+    const light = btn.classList.contains('hero__eyebrow');   /* панелът „от с. Умаревци“ — само тънък слой */
+    const T = light ? Math.max(2.6, H * .085) : Math.max(4, Math.min(8.5, H * .15));   /* най-голяма дебелина на снега */
     const rand = rng(hash((btn.textContent || '').trim() + '|' + Math.round(W / 8)));
     const waves = [70, 33, 15, 7].map((len, i) => ({ k: 2 * Math.PI / (len * (.8 + rand() * .4)), ph: rand() * 6.28, a: [.17, .12, .08, .045][i] }));
     const lumps = Array.from({ length: 2 + Math.floor(rand() * 3) }, () => ({ x: R + rand() * Math.max(1, W - 2 * R), w: 7 + rand() * 16, a: .18 + rand() * .3 }));
-    const drips = Array.from({ length: 1 + Math.floor(rand() * 3) }, () => ({ x: R + 6 + rand() * Math.max(1, W - 2 * R - 12), w: 3 + rand() * 5, a: 1.3 + rand() * 2.2 }));
+    const drips = Array.from({ length: light ? 1 : 1 + Math.floor(rand() * 3) }, () => ({ x: R + 6 + rand() * Math.max(1, W - 2 * R - 12), w: 3 + rand() * 5, a: (light ? .5 : 1.3) + rand() * (light ? 1 : 2.2) }));
     const noise = x => waves.reduce((s, w) => s + Math.sin(x * w.k + w.ph) * w.a, 0)
                      + lumps.reduce((s, l) => s + l.a * Math.exp(-((x - l.x) ** 2) / (2 * l.w * l.w)), 0);
     const edge = x => {                                       /* горният ръб на бутона и колко е полегат там */
@@ -1876,7 +1877,7 @@ renderCart();
       const e = edge(x), tp = smooth(.66, .985, e.c);   /* по стръмното на заоблените краища сняг не се задържа */
       if (tp < .02) continue;
       const th = T * Math.sqrt(tp) * Math.max(.35, .8 + noise(x));   /* корен → заоблени, а не изтънели краища */
-      const hang = tp * (1.1 + .9 * (Math.sin(x * .19 + waves[2].ph) * .5 + .5))
+      const hang = tp * (light ? .6 : 1) * (1.1 + .9 * (Math.sin(x * .19 + waves[2].ph) * .5 + .5))
                  + drips.reduce((s, d) => s + d.a * Math.exp(-((x - d.x) ** 2) / (2 * d.w * d.w)), 0) * tp;
       top.push([x - b, e.y - th - b]);
       lip.push([x - b, e.y + hang - b]);
@@ -1894,7 +1895,7 @@ renderCart();
     svg.setAttribute('viewBox', (-b - P) + ' ' + (-b - up) + ' ' + vw + ' ' + vh);
     svg.style.cssText = 'left:' + (-b - P) + 'px;top:' + (-b - up) + 'px;width:' + vw + 'px;height:' + vh + 'px';
     let crumbs = '';
-    if (W > 110) for (let i = 0, n = Math.floor(rand() * 3); i < n; i++) {
+    if (W > 110 && !light) for (let i = 0, n = Math.floor(rand() * 3); i < n; i++) {
       const cx = R + rand() * (W - 2 * R), r = .7 + rand() * .7, cy = 3.2 + rand() * 3.5;
       crumbs += '<circle cx="' + (cx - b).toFixed(1) + '" cy="' + (cy + .7 - b).toFixed(1) + '" r="' + r.toFixed(2) + '" fill="#0d1622" opacity=".22"/>'
               + '<circle cx="' + (cx - b).toFixed(1) + '" cy="' + (cy - b).toFixed(1) + '" r="' + r.toFixed(2) + '" fill="#f3f6fa"/>';
@@ -1919,7 +1920,7 @@ renderCart();
   }
 
   const ro = 'ResizeObserver' in window ? new ResizeObserver(es => es.forEach(e => build(e.target))) : null;
-  const scan = () => document.querySelectorAll('.btn').forEach(btn => {
+  const scan = () => document.querySelectorAll('.btn, .hero__eyebrow').forEach(btn => {
     if (btn._snowSeen || btn.closest('.consent')) return;
     btn._snowSeen = true;
     if (ro) ro.observe(btn); else build(btn);
