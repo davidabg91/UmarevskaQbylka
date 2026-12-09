@@ -24,7 +24,7 @@
     gallery: 'Галерия', media: 'В медиите', blog: 'Блог', locations: 'Обекти', faq: 'Въпроси', contact: 'Контакти', footer: 'Футър', article: 'Статии от блога',
     product: 'Продуктова страница', otzivi: 'Отзиви за продукта', more: 'Вижте също' };
   const DEVICES = { mobile: 'Телефон', tablet: 'Таблет', desktop: 'Компютър' };
-  const TITLES = { home: 'Табло', orders: 'Поръчки', ships: 'Пратки', subs: 'Абонаменти', calendar: 'Доставки по абонаменти', messages: 'Запитвания', reviews: 'Отзиви', codes: 'Кодове за отстъпка', stats: 'Статистика', carts: 'Изоставени кошници', products: 'Продукти и промоции', plans: 'Абонаментни планове' };
+  const TITLES = { home: 'Табло', orders: 'Поръчки', ships: 'Пратки', subs: 'Абонаменти', calendar: 'Доставки по абонаменти', messages: 'Запитвания', reviews: 'Отзиви', codes: 'Кодове за отстъпка', xmas: 'Коледна украса', stats: 'Статистика', carts: 'Изоставени кошници', products: 'Продукти и промоции', plans: 'Абонаментни планове' };
   const COURIER = { econt: 'Еконт', speedy: 'Спиди', pigeon: 'Pigeon Express' };
   /* как и къде се получава поръчката — с думи */
   const deliveryText = o => o.delivery === 'pickup' ? 'Вземане от обект: ' + (o.pickup_place || '—')
@@ -36,7 +36,7 @@
   const S = { view: 'home', range: 7, orders: [], subs: [], msgs: [], reviews: [], deliveries: [], events: [], stats: null, products: [], plans: [], banner: null,
               shipments: [], courierCfg: null, lb: null, drawerOrder: null, orderFilter: 'all', orderSearch: '', calMonth: null,
               orderTab: 'list', ostat: { preset: '30', from: '', to: '' },
-              codes: [], rvSet: { enabled: true, percent: 5 }, codeFilter: 'all', codeSrc: 'all', codeSearch: '', codeFresh: [],
+              codes: [], rvSet: { enabled: true, percent: 5 }, xmas: {}, codeFilter: 'all', codeSrc: 'all', codeSearch: '', codeFresh: [],
               codeGen: { percent: 10, n: 1, prefix: '', until: '', note: '' } };
 
   /* ====================================================================== вход */
@@ -92,6 +92,7 @@
       const bn = (r[7] || []).find(x => x.key === 'promo_banner'); S.banner = bn ? bn.value : null;
       const rvs = (r[7] || []).find(x => x.key === 'review_voucher'); S.rvSet = Object.assign({ enabled: true, percent: 5 }, rvs ? rvs.value : {});
       S.codes = r[10] || [];
+      const xm = (r[7] || []).find(x => x.key === 'xmas'); S.xmas = xm && xm.value || {};
       S.stats = analyze(S.events);
       render();
       ensureCfg().then(() => { if (S.view === 'ships') renderQuiet(); }).catch(() => {});
@@ -961,6 +962,58 @@
         <button class="btn btn--danger btn--sm" data-cdel="${esc(c.id)}">Изтрий</button></div>
       ${c.source === 'review' ? '<p class="note">Ако изтриете код за отзив, клиентът ще получи нов, когато редактира отзива си. За да не ползва отстъпката, по-добре махнете отметката „активен“.</p>' : ''}`}`);
   }
+  /* ====================================================================== коледна украса
+     site_settings 'xmas' = { mode: 'auto' | 'on' | 'off', hat, snow, buttons, panel } — сайтът (script.js) я чете при всяко отваряне.
+     Липсващ ред = 'auto' и всичко включено. Изключено → сайтът е точно какъвто беше преди украсата. */
+  const XMAS_ITEMS = [
+    ['hat', 'Коледна шапка', 'на буквата „У“ в надписа „УМАРЕВСКА“ в началото на сайта'],
+    ['snow', 'Снеговалеж', 'лек сняг, който вали по всички страници'],
+    ['buttons', 'Сняг върху бутоните', 'натрупан сняг по горния ръб на бутоните („Към магазина“, „Поръчай“ и др.)'],
+    ['panel', 'Сняг на панела', 'тънък слой сняг върху „от с. Умаревци · България“ над надписа']
+  ];
+  const xmasSeason = () => { const d = new Date(), m = d.getMonth(); return m === 11 || (m === 0 && d.getDate() <= 7); };
+  function viewXmas() {
+    const x = S.xmas || {}, mode = ['on', 'off'].includes(x.mode) ? x.mode : 'auto';
+    const on = mode === 'on' || (mode === 'auto' && xmasSeason());
+    const shown = XMAS_ITEMS.filter(it => on && x[it[0]] !== false);
+    const modes = [
+      ['auto', 'Автоматично', 'показва се от 1 декември до 7 януари и после изчезва сама'],
+      ['on', 'Включена', 'показва се, без значение от датата'],
+      ['off', 'Изключена', 'сайтът е точно какъвто беше преди украсата']
+    ];
+    return `<div class="grid2">
+        <div class="card"><div class="card__head"><h2>Коледна украса</h2>${badge({ on: ['Показва се', 'ok'], off: ['Не се показва', 'off'] }, shown.length ? 'on' : 'off')}</div>
+          <p class="note" style="margin-top:0">${shown.length ? 'Сега на сайта: ' + shown.map(it => it[1].toLowerCase()).join(', ') + '.' : 'Сега сайтът е без коледна украса.'}</p>
+          <div class="xm-modes">${modes.map(m => `<label class="xm-opt"><input type="radio" name="xmMode" value="${m[0]}"${mode === m[0] ? ' checked' : ''} /><span><b>${esc(m[1])}</b><small>${esc(m[2])}</small></span></label>`).join('')}</div>
+          <div class="actions" style="margin-top:1rem"><button class="btn btn--primary btn--sm" data-xmsave>Запази</button></div>
+        </div>
+        <div class="card"><div class="card__head"><h2>Какво да има</h2><small>махнете отметката на това, което не ви харесва</small></div>
+          <div class="xm-items">${XMAS_ITEMS.map(it => `<label class="xm-opt"><input type="checkbox" id="xm_${it[0]}"${x[it[0]] !== false ? ' checked' : ''} /><span><b>${esc(it[1])}</b><small>${esc(it[2])}</small></span></label>`).join('')}</div>
+          <p class="note" style="margin-top:.9rem">Отметките важат, когато украсата е включена (или е „Автоматично“ и е сезонът). Промяната се вижда на сайта при следващото отваряне или презареждане на страницата.</p>
+          <div class="actions" style="margin-top:.6rem"><button class="btn btn--primary btn--sm" data-xmsave>Запази</button></div>
+        </div>
+      </div>`;
+  }
+  function saveXmas() {
+    const r = document.querySelector('input[name="xmMode"]:checked');
+    const value = { mode: r ? r.value : 'auto' };
+    XMAS_ITEMS.forEach(it => { const c = document.getElementById('xm_' + it[0]); value[it[0]] = c ? c.checked : true; });
+    guard(D.adminUpsert('site_settings', { key: 'xmas', value }, 'key')).then(() => {
+      S.xmas = value; render();
+      const on = value.mode === 'on' || (value.mode === 'auto' && xmasSeason());
+      toast(!on ? 'Коледната украса е изключена — сайтът е както преди'
+        : XMAS_ITEMS.some(it => value[it[0]]) ? 'Запазено — вижда се на сайта при презареждане' : 'Запазено — всички елементи са махнати');
+    });
+  }
+  /* „НОВО“ на таба „Коледа“: свети 2 дни от първото отваряне на панела на това устройство */
+  (function navNew() {
+    const KEY = 'um_admin_new_xmas', DAYS = 2;
+    let since = +localStorage.getItem(KEY);
+    if (!since) { since = Date.now(); try { localStorage.setItem(KEY, String(since)); } catch (e) {} }
+    if (Date.now() - since > DAYS * 864e5) return;
+    document.querySelectorAll('[data-new-until]').forEach(b => { b.classList.add('is-new'); const n = b.querySelector('.nav-new'); if (n) n.hidden = false; });
+  })();
+
   function saveRvSet() {
     const pc = Math.round(+$('#rvPc').value);
     if (!(pc >= 1 && pc <= 90)) return toast('Отстъпката трябва да е между 1 и 90%');
@@ -1930,7 +1983,7 @@
   function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
 
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-view],[data-go],[data-range],[data-order],[data-sub],[data-close-drawer],[data-ofilter],[data-csv],[data-xlsx],[data-ics],[data-cal],[data-deliver],[data-ostatus],[data-onote],[data-odel],[data-sstatus],[data-ssave],[data-sdel],[data-msgread],[data-msgdel],[data-push],[data-install],[data-product],[data-pnew],[data-psave],[data-pdel],[data-plan],[data-plnew],[data-plsave],[data-pldel],[data-bnsave],[data-otab],[data-oper],[data-ocalled],[data-rvf],[data-rvsrc],[data-rvst],[data-rvreply],[data-rvdel],[data-rvlink],[data-rvcopy],[data-rvsent],[data-cf],[data-cgen],[data-ccopy],[data-ccopyall],[data-ctoggle],[data-cedit],[data-csave],[data-cdel],[data-cxlsx],[data-rvsetsave]');
+    const t = e.target.closest('[data-view],[data-go],[data-range],[data-order],[data-sub],[data-close-drawer],[data-ofilter],[data-csv],[data-xlsx],[data-ics],[data-cal],[data-deliver],[data-ostatus],[data-onote],[data-odel],[data-sstatus],[data-ssave],[data-sdel],[data-msgread],[data-msgdel],[data-push],[data-install],[data-product],[data-pnew],[data-psave],[data-pdel],[data-plan],[data-plnew],[data-plsave],[data-pldel],[data-bnsave],[data-otab],[data-oper],[data-ocalled],[data-rvf],[data-rvsrc],[data-rvst],[data-rvreply],[data-rvdel],[data-rvlink],[data-rvcopy],[data-rvsent],[data-cf],[data-cgen],[data-ccopy],[data-ccopyall],[data-ctoggle],[data-cedit],[data-csave],[data-cdel],[data-cxlsx],[data-rvsetsave],[data-xmsave]');
     if (!t) return;
     const ds = t.dataset;
     if (ds.view || ds.go) { if (ds.go) closeDrawer(); S.view = ds.view || ds.go; try { history.replaceState(null, '', '#' + S.view); } catch (err) {} render(); window.scrollTo(0, 0); }
@@ -1997,6 +2050,7 @@
     else if (ds.cdel) { const c = S.codes.find(x => x.id === ds.cdel); if (c && confirm('Да изтрия ли кода ' + c.code + ' завинаги?')) guard(D.remove('discount_codes', c.id)).then(() => { S.codes = S.codes.filter(x => x.id !== c.id); closeDrawer(); render(); toast('Кодът е изтрит'); }); }
     else if ('cxlsx' in ds) codesXlsx();
     else if ('rvsetsave' in ds) saveRvSet();
+    else if ('xmsave' in ds) saveXmas();
   });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') closeDrawer();
@@ -2048,7 +2102,7 @@
 
   /* ====================================================================== рисуване */
   function render() {
-    const views = { home: viewHome, orders: viewOrders, ships: viewShips, subs: viewSubs, calendar: viewCalendar, messages: viewMessages, reviews: viewReviews, codes: viewCodes, stats: viewStats, carts: viewCarts, products: viewProducts, plans: viewPlans };
+    const views = { home: viewHome, orders: viewOrders, ships: viewShips, subs: viewSubs, calendar: viewCalendar, messages: viewMessages, reviews: viewReviews, codes: viewCodes, xmas: viewXmas, stats: viewStats, carts: viewCarts, products: viewProducts, plans: viewPlans };
     $('#viewTitle').textContent = TITLES[S.view];
     $('#range').hidden = !(S.view === 'home' || S.view === 'stats' || S.view === 'carts');
     $$('#nav button').forEach(b => b.classList.toggle('active', b.dataset.view === S.view));

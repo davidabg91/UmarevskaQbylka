@@ -5,9 +5,22 @@ const root = document.documentElement;
 const RM = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const FX = !RM;
 if (FX) root.classList.add('fx');
-/* Коледа: шапка на надписа в hero и лек сняг — само от 1 декември до 7 януари */
-const XMAS = (() => { const d = new Date(), m = d.getMonth(); return m === 11 || (m === 0 && d.getDate() <= 7); })();
-if (XMAS) root.classList.add('xmas');
+/* Коледа: шапка на надписа в hero, снеговалеж и сняг по бутоните. Собственикът ги управлява от панела (таб „Коледа“):
+   site_settings 'xmas' = { mode: 'auto' | 'on' | 'off', hat, snow, buttons, panel } — всяко се изключва поотделно;
+   'auto' = от 1 декември до 7 януари.
+   Изключено → сайтът е точно какъвто беше без украсата. Последната настройка се помни в браузъра, за да не проблясне
+   спряна украса; актуалната идва от базата преди края на входната анимация (виж umBootWait по-долу). */
+const XMAS_KEY = 'um_xmas';
+const XMAS = { hat: false, snow: false, buttons: false, panel: false };
+function xmasApply(cfg) {
+  cfg = cfg || {};
+  const d = new Date(), m = d.getMonth(), season = m === 11 || (m === 0 && d.getDate() <= 7);
+  const on = cfg.mode === 'on' || (cfg.mode !== 'off' && season);
+  XMAS.hat = on && cfg.hat !== false; XMAS.snow = on && cfg.snow !== false;
+  XMAS.buttons = on && cfg.buttons !== false; XMAS.panel = on && cfg.panel !== false;
+  root.classList.toggle('xmas', XMAS.hat);
+}
+xmasApply((() => { try { return JSON.parse(localStorage.getItem(XMAS_KEY)); } catch (e) { return null; } })());
 const clamp01 = v => Math.min(1, Math.max(0, v));
 
 /* Заглавия: разделяне на думи (маска + изплуване) и на букви за hero */
@@ -67,6 +80,14 @@ const clamp01 = v => Math.min(1, Math.max(0, v));
    по време на анимацията, отлага с umAfterIntro(fn). */
 const bootWaits = [];
 window.umBootWait = p => { bootWaits.push(Promise.resolve(p).catch(() => {})); };
+/* коледната настройка от базата (при грешка остава запомнената) */
+if (window.UMData && UMData.mode !== 'off') window.umBootWait(
+  UMData.publicSelect('site_settings', { filters: [['key', 'eq', 'xmas']], order: 'key.asc' }).then(rows => {
+    const cfg = (rows && rows[0] && rows[0].value) || {};
+    try { localStorage.setItem(XMAS_KEY, JSON.stringify(cfg)); } catch (e) {}
+    xmasApply(cfg);
+    document.dispatchEvent(new Event('xmaschange'));
+  }));
 let introBusyUntil = 0;
 const umAfterIntro = fn => { const w = introBusyUntil - performance.now(); if (w > 0) setTimeout(fn, w); else fn(); };
 (function() {
@@ -1781,22 +1802,23 @@ renderCart();
 
 /* ---------- СНЯГ (коледно настроение) ----------
    Лек: малко, малки и бавни снежинки в canvas над страницата, без да пречат на кликовете.
-   Тръгва след входната анимация; при „намалено движение“ няма сняг. */
+   Тръгва след входната анимация; при „намалено движение“ няма сняг. Спира се от панела (XMAS.snow). */
 (function snow() {
-  if (!XMAS || !FX) return;
+  if (!FX) return;
+  let c = null, run = 0, resize = null, introOver = false;
   function start() {
-    const c = document.createElement('canvas');
+    c = document.createElement('canvas');
     c.className = 'snow';
     c.setAttribute('aria-hidden', 'true');
     document.body.appendChild(c);
-    const ctx = c.getContext('2d');
+    const ctx = c.getContext('2d'), my = ++run;
     let W = 0, H = 0, flakes = [], last = performance.now();
     const make = anyY => {
       const r = .9 + Math.random() * 1.9;
       return { x: Math.random() * W, y: anyY ? Math.random() * H : -8, r, vy: .22 + r * .2 + Math.random() * .15,
                ph: Math.random() * 6.28, sw: .25 + Math.random() * .6, a: .5 + Math.random() * .4 };
     };
-    function resize() {
+    resize = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       W = innerWidth; H = innerHeight;
       c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
@@ -1804,8 +1826,9 @@ renderCart();
       const n = Math.round(Math.min(60, Math.max(22, W * H / 30000)));
       while (flakes.length < n) flakes.push(make(true));
       flakes.length = n;
-    }
+    };
     function frame(t) {
+      if (my !== run) return;                                   /* снегът е спрян от панела */
       const k = Math.min(3, (t - last) / 16.67); last = t;
       ctx.clearRect(0, 0, W, H);
       for (const f of flakes) {
@@ -1821,10 +1844,18 @@ renderCart();
     }
     resize();
     addEventListener('resize', resize, { passive: true });
-    requestAnimationFrame(t => { last = t; c.classList.add('on'); frame(t); });
+    requestAnimationFrame(t => { last = t; if (c) c.classList.add('on'); frame(t); });
   }
-  const go = () => umAfterIntro(start);
+  function stop() {
+    run++;
+    if (resize) removeEventListener('resize', resize);
+    if (c) c.remove();
+    c = null; resize = null;
+  }
+  const sync = () => { if (XMAS.snow && !c) start(); else if (!XMAS.snow && c) stop(); };
+  const go = () => umAfterIntro(() => { introOver = true; sync(); });
   if (introBusyUntil) go(); else document.addEventListener('preloaderDone', go, { once: true });
+  document.addEventListener('xmaschange', () => { if (introOver) sync(); });
 })();
 
 /* ---------- НАТРУПАН СНЯГ ВЪРХУ БУТОНИТЕ (Коледа) ----------
@@ -1833,7 +1864,7 @@ renderCart();
    отпред леко се надвесва над лицето на бутона и хвърля мека сянка върху него. Формата се пресмята
    отново при промяна на размера; случайността е „посята“ от текста, за да не прескача. */
 (function buttonSnow() {
-  if (!XMAS) return;
+  let active = false;
   const NS = 'http://www.w3.org/2000/svg';
   let uid = 0;
   const hash = str => { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
@@ -1851,7 +1882,10 @@ renderCart();
     return d;
   };
 
+  /* панелът „от с. Умаревци“ и бутоните се включват поотделно от панела */
+  const wants = el => el.classList.contains('hero__eyebrow') ? XMAS.panel : XMAS.buttons;
   function build(btn) {
+    if (!wants(btn)) return;
     const W = btn.offsetWidth, H = btn.offsetHeight;
     if (W < 40 || H < 24) return;
     /* бутоните в hero на телефон са един под друг: долният е „под стряха“ на горния и сняг върху него няма */
@@ -1925,13 +1959,25 @@ renderCart();
 
   const ro = 'ResizeObserver' in window ? new ResizeObserver(es => es.forEach(e => build(e.target))) : null;
   const scan = () => document.querySelectorAll('.btn, .hero__eyebrow').forEach(btn => {
-    if (btn._snowSeen || btn.closest('.consent')) return;
+    if (btn._snowSeen || btn.closest('.consent') || !wants(btn)) return;
     btn._snowSeen = true;
     if (ro) ro.observe(btn); else build(btn);
   });
-  scan();
   let queued = false;
-  new MutationObserver(() => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; scan(); }); })
-    .observe(document.body, { childList: true, subtree: true });
+  const mo = new MutationObserver(() => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; if (active) scan(); }); });
+  function sync() {
+    /* спрян от панела: елементът става точно какъвто беше без снега */
+    document.querySelectorAll('.btn, .hero__eyebrow').forEach(btn => {
+      if (!btn._snowSeen || wants(btn)) return;
+      if (ro) ro.unobserve(btn);
+      if (btn._snow) btn._snow.remove();
+      btn._snow = null; btn._snowSize = ''; btn._snowSeen = false;
+      btn.classList.remove('btn--snow');
+    });
+    active = XMAS.buttons || XMAS.panel;
+    if (active) { scan(); mo.observe(document.body, { childList: true, subtree: true }); } else mo.disconnect();
+  }
+  sync();
+  document.addEventListener('xmaschange', sync);
   if (document.fonts) document.fonts.ready.then(() => document.querySelectorAll('.btn--snow').forEach(build));
 })();
