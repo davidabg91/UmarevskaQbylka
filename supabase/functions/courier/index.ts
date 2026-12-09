@@ -134,7 +134,7 @@ const masked = (u: string) => (u.length <= 3 ? u[0] + "…" : u.length > 14 ? u.
 // ---------------------------------------------------------------- изплащане на наложения платеж (Еконт)
 /* Споразуменията се четат от профила в Еконт и се пазят тук (без цялата банкова сметка), за да излизат веднага в панела. */
 type Payouts = { v: number; at: number; list: C.Payout[] };
-const PAYOUTS_V = 2;       // 2: с името на клиента по споразумението
+const PAYOUTS_V = 3;       // 2: с името на клиента по споразумението · 3: с номера на департамента
 async function keepPayouts(list: C.Payout[]): Promise<Payouts> {
   const v = { v: PAYOUTS_V, at: Date.now(), list };
   await setPriv("econt_payouts", JSON.stringify(v));
@@ -229,6 +229,12 @@ async function buildJob(order: any, f: any): Promise<{ job: C.Job; env: "live" |
     job.payout = s.econt.payout;
     const known = (await econtPayouts(24 * 3600000).catch(() => null))?.list.find((p) => p.num === s.econt.payout);
     if (known?.client) job.payoutClient = known.client;
+    /* споразумение „по департамент“: Еконт иска опис на стоката към всяка товарителница */
+    if (known?.department) job.packing = true;
+    job.items = (Array.isArray(order.items) ? order.items : []).map((it: any) => {
+      const kg = String(it?.meta ?? "").match(/(\d+(?:[.,]\d+)?)\s*кг/);
+      return { name: cut(it?.name, 70) + (kg ? ", " + kg[1] + " кг" : ""), qty: Math.round(num(it?.qty, 1)), price: num(it?.price, 0) };
+    });
   }
   if (courier === "pigeon") {
     job.box = { length: cm(f?.length, s.pigeon.length), width: cm(f?.width, s.pigeon.width), height: cm(f?.height, s.pigeon.height) };

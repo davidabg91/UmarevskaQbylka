@@ -31,7 +31,10 @@ export type Job = Conn & {
   box?: { length: number; width: number; height: number };   // размер на един пакет в см (Pigeon го изисква)
   payout?: string;          // Еконт: № на споразумението, по което се изплаща наложеният платеж (напр. по банка)
   payoutClient?: string;    // …и името на клиента по него: Еконт отказва, ако подателят не се казва точно така
+  packing?: boolean;        // Еконт: споразумението е „по департамент“ → към товарителницата върви опис на стоката
+  items?: Item[];           // стоката от поръчката (за описа)
 };
+export type Item = { name: string; qty: number; price: number };   // price = цена за един брой
 export type Line = { text: string; price: number };
 export type Quote = { price: number; currency: string; lines: Line[]; expected: string | null };
 export type Label = Omit<Quote, "price"> & { price: number | null; number: string; parcels: string[]; pdfUrl: string | null };
@@ -41,7 +44,7 @@ export type Track = {
   deliveredAt: string | null; expected: string | null; events: Event[]; error?: string;
 };
 /* споразумение с Еконт за изплащане на наложения платеж (в офис, на адрес или по банка) */
-export type Payout = { num: string; method: string; moneyTransfer: boolean; text: string; client: string };
+export type Payout = { num: string; method: string; moneyTransfer: boolean; text: string; client: string; department: number };
 export type Account = { name: string; details: string[]; services?: { id: number; name: string }[]; payouts?: Payout[] };
 
 export class CourierError extends Error {}
@@ -175,11 +178,37 @@ async function econtLabel(job: Job) {
       services.cdPayOptionsTemplate = job.payout;
       /* „Клиент със споразумение за НП № … не се казва …“ — подателят трябва да е клиентът по споразумението */
       if (job.payoutClient) label.senderClient = { ...(label.senderClient as object), name: cut(job.payoutClient, 120) };
+      /* „Необходимо е да въведете данни за фактура или опис за споразумение по департамент“ */
+      if (job.packing) Object.assign(label, { packingListType: "digital", packingList: econtPackingList(job) });
     }
   }
   if (Object.keys(services).length) label.services = services;
   if (job.payAfterAccept) label.payAfterAccept = true;
   return label;
+}
+/* Опис на стоката. При споразумение „по департамент“ Еконт приема парите от името на търговеца и иска да знае
+   какво се продава: фактура или опис. Всеки ред е с брой 1 и цялата си сума (количеството е в текста), така че
+   сборът на редовете е точно наложеният платеж — и при отстъпка, и ако сумата е променена на ръка. */
+export function econtPackingList(job: Job) {
+  const cod = round2(job.cod);
+  let rows = (job.items || []).filter((i) => i && i.qty > 0 && i.price > 0)
+    .map((i) => ({ text: cut(cut(i.name, 80) + (i.qty > 1 ? " × " + i.qty : ""), 100), sum: round2(i.qty * i.price) }))
+    .filter((r) => r.text && r.sum > 0);
+  if (!rows.length) rows = [{ text: cut(job.contents, 100) || "Ябълки", sum: cod }];
+  const total = round2(rows.reduce((a, r) => a + r.sum, 0));
+  if (total > cod) {                              // отстъпка: разпределя се по редовете
+    rows.forEach((r) => { r.sum = round2((r.sum * cod) / total); });
+    const big = rows.reduce((a, r) => (r.sum > a.sum ? r : a), rows[0]);
+    big.sum = round2(big.sum + cod - rows.reduce((a, r) => a + r.sum, 0));
+  } else if (total < cod) {
+    rows.push({ text: "Други", sum: round2(cod - total) });
+  }
+  rows = rows.filter((r) => r.sum > 0);
+  /* теглото на пратката, разделено според стойността на редовете */
+  const w = rows.map((r) => Math.max(0.01, round2((job.weight * r.sum) / (cod || 1))));
+  const top = w.indexOf(Math.max(...w));
+  w[top] = Math.max(0.01, round2(w[top] + job.weight - w.reduce((a, x) => a + x, 0)));
+  return rows.map((r, i) => ({ inventoryNum: String(i + 1), description: r.text, weight: w[i], count: 1, price: r.sum }));
 }
 function econtQuote(l: any): Quote {
   if (!l || typeof l.totalPrice !== "number") fail("Еконт не върна цена.");
@@ -215,6 +244,7 @@ function econtPayoutList(profiles: any[]): Payout[] {
       out.push({
         num, method, moneyTransfer: !!o.moneyTransfer, text: cut(text + " · споразумение № " + num, 200),
         client: cut(o.client?.name || p?.client?.name, 120),
+        department: Math.max(0, Math.round(Number(o.departamentNum ?? o.departmentNum) || 0)),   // в API-то е „departamentNum“
       });
     }
   }
@@ -580,7 +610,24 @@ export async function create(job: Job): Promise<Label> {
     };
   }
   if (job.courier === "econt") {
-    const d = await econt(job, "Shipments/LabelService.createLabel.json", { label: await econtLabel(job), mode: "create" });
+    const send = async (j: Job) => {
+      const label = await econtLabel(j);
+      try {
+        return await econt(j, "Shipments/LabelService.createLabel.json", { label, mode: "create" });
+      } catch (e) {
+        /* без лични данни: само услугите и описът */
+        console.error("econt create failed", JSON.stringify({ error: String((e as Error)?.message ?? e), services: label.services, packingListType: label.packingListType, packingList: label.packingList }));
+        throw e;
+      }
+    };
+    let d: any;
+    try {
+      d = await send(job);
+    } catch (e) {
+      /* профилът не е показал, че споразумението е по департамент → същата заявка, но с опис */
+      if (!(e instanceof CourierError) || job.packing || !job.payout || !/опис|департамент/i.test(e.message)) throw e;
+      d = await send({ ...job, packing: true });
+    }
     const l = d.label;
     if (!l?.shipmentNumber) fail("Еконт не върна номер на товарителница.");
     return { ...econtQuote(l), number: String(l.shipmentNumber), parcels: [String(l.shipmentNumber)], pdfUrl: https(l.pdfURL) };
