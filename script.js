@@ -1800,46 +1800,143 @@ renderCart();
   }
 })();
 
-/* ---------- СНЯГ (коледно настроение) ----------
-   Лек: малко, малки и бавни снежинки в canvas над страницата, без да пречат на кликовете.
+/* ---------- СНЕГОВАЛЕЖ (коледно настроение) ----------
+   Три вида снежинки в canvas над страницата, за усещане за дълбочина (без да пречат на кликовете):
+   1. Точки — основната маса. Всяка има дълбочина z (повечето са далечни: z = random^1.7). От z зависят
+      размерът (0,9–3,5 px), скоростта (20–90 px/s), прозрачността (0,3–0,85) и колко я носи вятърът;
+      далечните са меки, близките — отчетливи.
+   2. Боке — няколко големи (7–16 px), много прозрачни (0,1–0,2), бързи, размазани снежинки „пред обектива“.
+   3. Кристалчета — няколко шестораменни снежинки (6–12 px) с леко сияние, които бавно се въртят.
+   Всички форми се рисуват веднъж в малки спрайтове, а на всеки кадър само се копират — леко е и за телефон.
+   Тънкият сивосин ръб по краищата прави снега видим и на светлия фон.
    Тръгва след входната анимация; при „намалено движение“ няма сняг. Спира се от панела (XMAS.snow). */
 (function snow() {
   if (!FX) return;
   let c = null, run = 0, resize = null, introOver = false;
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const sprite = (size, draw) => { const s = document.createElement('canvas'); s.width = s.height = size; draw(s.getContext('2d'), size); return s; };
+  /* кръгла снежинка; hard = докъде е плътна (меко ↔ отчетливо). Под нея — мека сивосиня сянка, леко надолу:
+     на тъмен фон не се забелязва, а на светлия прави бялото зрънце видимо (без „кух“ ръб) */
+  const dotSprite = hard => sprite(64, (g, S) => {
+    const c = S / 2, R = S * .36;
+    let gr = g.createRadialGradient(c, c + S * .05, R * .55, c, c + S * .05, R * 1.35);
+    gr.addColorStop(0, 'rgba(70,92,120,.3)'); gr.addColorStop(1, 'rgba(70,92,120,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, S, S);
+    gr = g.createRadialGradient(c, c, 0, c, c, R);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(hard, 'rgba(255,255,255,.97)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(c, c, R, 0, 6.2832); g.fill();
+  });
+  const bokehSprite = () => sprite(96, (g, S) => {
+    const gr = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+    gr.addColorStop(0, 'rgba(255,255,255,.95)');
+    gr.addColorStop(.55, 'rgba(255,255,255,.75)');
+    gr.addColorStop(.82, 'rgba(236,243,250,.5)');      /* лекият по-светъл ръб на истинското боке */
+    gr.addColorStop(1, 'rgba(220,230,242,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, S, S);
+  });
+  /* шестораменна снежинка: рамо с две двойки клончета; v сменя пропорциите */
+  const crystalSprite = v => sprite(96, (g, S) => {
+    const L = S * .36, arm = (w, col) => {
+      g.strokeStyle = col; g.lineWidth = w;
+      for (let i = 0; i < 6; i++) {
+        g.save(); g.rotate(i * Math.PI / 3);
+        g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -L);
+        [[.42 + v * .06, .3], [.68 + v * .04, .22]].forEach(([p, len]) => {
+          const y = -L * p, d = L * len;
+          g.moveTo(0, y); g.lineTo(-d * .87, y - d * .5);
+          g.moveTo(0, y); g.lineTo(d * .87, y - d * .5);
+        });
+        g.stroke(); g.restore();
+      }
+    };
+    g.translate(S / 2, S / 2); g.lineCap = 'round'; g.lineJoin = 'round';
+    arm(S * .052, 'rgba(110,138,170,.45)');            /* ръб — за светлия фон */
+    g.shadowColor = 'rgba(255,255,255,.95)'; g.shadowBlur = S * .09;   /* сиянието */
+    arm(S * .03, 'rgba(255,255,255,1)');
+    g.shadowBlur = 0;
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(0, 0, S * .035, 0, 6.2832); g.fill();
+  });
+
   function start() {
     c = document.createElement('canvas');
     c.className = 'snow';
     c.setAttribute('aria-hidden', 'true');
     document.body.appendChild(c);
     const ctx = c.getContext('2d'), my = ++run;
-    let W = 0, H = 0, flakes = [], last = performance.now();
-    const make = anyY => {
-      const r = .9 + Math.random() * 1.9;
-      return { x: Math.random() * W, y: anyY ? Math.random() * H : -8, r, vy: .22 + r * .2 + Math.random() * .15,
-               ph: Math.random() * 6.28, sw: .25 + Math.random() * .6, a: .5 + Math.random() * .4 };
+    const SOFT = dotSprite(.1), SHARP = dotSprite(.62), BOKEH = bokehSprite(), CRYSTALS = [crystalSprite(0), crystalSprite(1)];
+    let W = 0, H = 0, dots = [], bokeh = [], crystals = [], last = 0, time = 0;
+
+    const newDot = anyY => {
+      const z = Math.pow(Math.random(), 1.7);                     /* 0 = далеч, 1 = близо */
+      const r = .9 + z * 2.6;
+      return { x: Math.random() * W, y: anyY ? Math.random() * H : -r * 3, z, r,
+               vy: (20 + z * 70) * rnd(.85, 1.15), a: .3 + z * .55, wind: .25 + z * .75,
+               ph: Math.random() * 6.28, sw: rnd(.4, 1.2) * (4 + z * 10), sp: rnd(.6, 1.4) };
     };
+    const newBokeh = anyY => {
+      const r = rnd(7, 16);
+      return { x: Math.random() * W, y: anyY ? Math.random() * H : -r * 2, r, vy: rnd(130, 190), a: rnd(.1, .2),
+               wind: 1.3, ph: Math.random() * 6.28, sw: rnd(10, 22), sp: rnd(.4, .8) };
+    };
+    const newCrystal = anyY => {
+      const r = rnd(6, 12);
+      return { x: Math.random() * W, y: anyY ? Math.random() * H : -r * 2, r, vy: rnd(26, 48), a: rnd(.75, .95),
+               wind: .9, ph: Math.random() * 6.28, sw: rnd(8, 16), sp: rnd(.3, .6),
+               rot: Math.random() * 6.28, spin: rnd(.25, .7) * (Math.random() < .5 ? -1 : 1), img: CRYSTALS[Math.floor(Math.random() * CRYSTALS.length)] };
+    };
+    const fill = (arr, n, make) => { while (arr.length < n) arr.push(make(true)); arr.length = n; };
+
     resize = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       W = innerWidth; H = innerHeight;
       c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const n = Math.round(Math.min(60, Math.max(22, W * H / 30000)));
-      while (flakes.length < n) flakes.push(make(true));
-      flakes.length = n;
+      const small = W < 700;
+      fill(dots, Math.round(Math.min(80, Math.max(30, W * H / 20000))), newDot);
+      fill(bokeh, small ? 2 : 4, newBokeh);
+      fill(crystals, small ? 3 : 5, newCrystal);
     };
+
+    /* общ вятър: бавни пориви наляво-надясно, px/s */
+    const windAt = t => (Math.sin(t * .13) * .65 + Math.sin(t * .047 + 1.3) * .35) * 26;
+    const move = (f, dt, wind, make) => {
+      f.ph += f.sp * dt;
+      f.y += f.vy * dt;
+      f.x += (wind * f.wind + Math.cos(f.ph) * f.sw) * dt;
+      const m = f.r * 3;
+      if (f.y > H + m) Object.assign(f, make(false));
+      else if (f.x < -m) f.x += W + 2 * m;
+      else if (f.x > W + m) f.x -= W + 2 * m;
+    };
+
     function frame(t) {
-      if (my !== run) return;                                   /* снегът е спрян от панела */
-      const k = Math.min(3, (t - last) / 16.67); last = t;
+      if (my !== run) return;                                    /* снегът е спрян от панела */
+      const dt = Math.min(.05, (t - last) / 1000); last = t; time += dt;
+      const wind = windAt(time);
       ctx.clearRect(0, 0, W, H);
-      for (const f of flakes) {
-        f.y += f.vy * k; f.ph += .012 * k; f.x += Math.sin(f.ph) * f.sw * .4 * k;
-        if (f.y > H + 8 || f.x < -10 || f.x > W + 10) Object.assign(f, make(false));
-        /* тънък сивосин ръб — за да се виждат и на светлия фон */
-        ctx.beginPath(); ctx.arc(f.x, f.y, f.r + .7, 0, 6.2832);
-        ctx.fillStyle = 'rgba(110,135,160,' + (f.a * .28).toFixed(3) + ')'; ctx.fill();
-        ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 6.2832);
-        ctx.fillStyle = 'rgba(255,255,255,' + f.a.toFixed(3) + ')'; ctx.fill();
+      /* отзад напред: далечните точки, близките, кристалчетата и най-отпред бокето */
+      for (const f of dots) {
+        move(f, dt, wind, newDot);
+        const img = f.z < .45 ? SOFT : SHARP, d = f.r * (f.z < .45 ? 3.3 : 2.9);   /* снежинката е .36 от спрайта */
+        ctx.globalAlpha = f.a;
+        ctx.drawImage(img, f.x - d / 2, f.y - d / 2, d, d);
       }
+      for (const f of crystals) {
+        move(f, dt, wind, newCrystal);
+        f.rot += f.spin * dt;
+        const d = f.r * 2 / .72;                                 /* рамото е .36 от спрайта */
+        ctx.globalAlpha = f.a;
+        ctx.save(); ctx.translate(f.x, f.y); ctx.rotate(f.rot);
+        ctx.drawImage(f.img, -d / 2, -d / 2, d, d);
+        ctx.restore();
+      }
+      for (const f of bokeh) {
+        move(f, dt, wind, newBokeh);
+        const d = f.r * 2;
+        ctx.globalAlpha = f.a;
+        ctx.drawImage(BOKEH, f.x - f.r, f.y - f.r, d, d);
+      }
+      ctx.globalAlpha = 1;
       requestAnimationFrame(frame);
     }
     resize();
