@@ -1593,7 +1593,7 @@
         ${s.tracked_at && !s.manual ? `<dt>Проверено</dt><dd class="note">${esc(fmtDT(s.tracked_at))}</dd>` : ''}</dl>
       ${ev.length ? `<ol class="tl">${ev.slice(0, 4).map(row).join('')}</ol>${ev.length > 4 ? `<details class="tlmore"><summary>Още ${ev.length - 4} събития</summary><ol class="tl">${ev.slice(4).map(row).join('')}</ol></details>` : ''}` : ''}
       <div class="actions">
-        ${s.manual || s.cancelled_at ? '' : s.courier === 'econt' && s.pdf_url ? `<a class="btn btn--primary btn--sm" href="${esc(s.pdf_url)}" target="_blank" rel="noopener">Етикет (PDF)</a>` : s.courier !== 'econt' ? `<button class="btn btn--primary btn--sm" data-spdf="${esc(s.id)}">Етикет (PDF)</button>` : ''}
+        ${s.manual || s.cancelled_at ? '' : s.courier === 'econt' && s.pdf_url ? `<a class="btn btn--primary btn--sm" href="${esc(econtPdf(s.pdf_url))}" data-epdf="${esc(s.pdf_url)}" target="_blank" rel="noopener">Етикет (PDF)</a>` : s.courier !== 'econt' ? `<button class="btn btn--primary btn--sm" data-spdf="${esc(s.id)}">Етикет (PDF)</button>` : ''}
         ${s.cancelled_at || s.env === 'demo' ? '' : `<a class="btn btn--ghost btn--sm" href="${esc(trackUrl(s))}" target="_blank" rel="noopener">Проследяване при куриера</a>`}
         ${s.manual || s.cancelled_at || s.final ? '' : `<button class="btn btn--ghost btn--sm" data-strack="${esc(s.id)}">Обнови статуса</button>`}
         ${canCancel ? `<button class="btn btn--danger btn--sm" data-scancel="${esc(s.id)}">Анулирай</button>` : ''}
@@ -1682,12 +1682,19 @@
     if (!confirm('Да анулирам ли товарителница № ' + s.number + (s.manual ? '? (тя е въведена ръчно — анулирайте я и при куриера)' : ' при ' + COURIER[s.courier] + '?'))) return;
     guard(call('cancel', { id: id })).then(() => { toast('Товарителницата е анулирана'); return reloadShips(); }).catch(() => {});
   }
+  /* Еконт дава етикета по адрес и по подразбиране го слага върху лист A4 (малък, в ъгъла).
+     С „label=10x15“ същият адрес връща етикет 10×15 см — колкото A6 етикетите на Спиди и Pigeon. */
+  function econtPdf(url) {
+    const paper = (S.courierCfg && S.courierCfg.settings && S.courierCfg.settings.paper) || 'A6';
+    if (!url || paper !== 'A6' || /[?&]label=/.test(url)) return url;
+    return url + (url.indexOf('?') < 0 ? '?' : '&') + 'label=10x15';
+  }
   /* PDF на Спиди и Pigeon идва като файл: прозорецът се отваря веднага (иначе браузърът го спира), после се пълни */
   function openPdf(id) {
     const w = window.open('', '_blank');
     if (w) w.document.write('<p style="font:16px sans-serif;padding:2rem">Зареждане на етикета…</p>');
     guard(call('pdf', { id: id })).then(r => {
-      if (r.url) { if (w) w.location.href = r.url; else window.open(r.url, '_blank'); return; }
+      if (r.url) { const u = econtPdf(r.url); if (w) w.location.href = u; else window.open(u, '_blank'); return; }
       const bin = atob(r.pdf), bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
@@ -1863,7 +1870,7 @@
       </fieldset>
       <fieldset class="fieldset"><legend>Пратките</legend>
         <label class="field">Съдържание по подразбиране<input id="cfContents" maxlength="100" value="${esc(st.contents)}" /></label>
-        <label class="field">Размер на етикета (Спиди и Pigeon)<select id="cfPaper"><option value="A6"${st.paper === 'A6' ? ' selected' : ''}>A6 — за термопринтер за етикети</option><option value="A4"${st.paper === 'A4' ? ' selected' : ''}>A4 — за обикновен принтер</option></select></label>
+        <label class="field">Размер на етикета<select id="cfPaper"><option value="A6"${st.paper === 'A6' ? ' selected' : ''}>A6 (10×15 см) — за термопринтер за етикети</option><option value="A4"${st.paper === 'A4' ? ' selected' : ''}>A4 — за обикновен принтер</option></select></label>
         <label class="check"><input type="checkbox" id="cfPay"${st.payAfterAccept ? ' checked' : ''} /> Преглед преди плащане (по подразбиране)</label>
         <label class="check"><input type="checkbox" id="cfAuto"${st.autoStatus ? ' checked' : ''} /> Сменяй статуса на поръчката сам („Изпратена“ / „Завършена“)</label>
         <p class="note">Наложеният платеж е сумата на поръчката; доставката се плаща от получателя — както пише в общите условия.</p>
@@ -1940,6 +1947,9 @@
 
   /* --- събития --- */
   document.addEventListener('click', e => {
+    /* размерът на етикета на Еконт се взима от настройките в момента на отварянето */
+    const ep = e.target.closest('a[data-epdf]');
+    if (ep) { ep.href = econtPdf(ep.dataset.epdf); return; }
     const t = e.target.closest('[data-lb],[data-spdf],[data-strack],[data-scancel],[data-scfg],[data-srefresh],[data-sorder],[data-cfgsave],[data-acc],[data-accdel],[data-acctest]');
     if (!t) return;
     const ds = t.dataset;
