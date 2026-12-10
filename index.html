@@ -34,7 +34,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Manrope:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,500;0,600;0,700;0,800;1,500;1,600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=63" />
+  <link rel="stylesheet" href="styles.css?v=64" />
   <link rel="icon" type="image/png" href="img/favicon.png" />
   <link rel="apple-touch-icon" href="img/apple-touch-icon.png" />
   <!-- Клас inner = преминаване вътре в сайта → входът е завесата с логото, която се вдига нагоре (вместо ябълката).
@@ -147,8 +147,8 @@
   <main class="sheet" id="main">
 
   <!-- ===== КОЛЕДЕН ПОДАРЪК =====
-       Показва се само докато продуктът „Коледна подаръчна кутия“ е включен в панела и има свободна дата за доставка
-       (script.js → giftSetup). Спрян продукт = няма банер. Преглед без включен продукт: ?gift=preview -->
+       Показва се само докато продуктът „Коледна подаръчна кутия“ е включен в панела (script.js → giftSetup).
+       Кутията не стои в магазина — банерът води към страницата ѝ. Преглед без включен продукт: ?gift=preview -->
   <section class="gift" id="gift" hidden data-pid="1771b64c-ecb6-4f8e-80bd-c0f5f8c4a76d" data-name="Коледна подаръчна кутия (микс)" data-price="22" data-kg="10" aria-labelledby="giftTitle">
     <div class="gift__panel">
       <span class="gift__snow" aria-hidden="true"></span>
@@ -162,21 +162,16 @@
 
       <figure class="gift__photo reveal">
         <span class="gift__glow" aria-hidden="true"></span>
-        <div class="gift__frame"><img src="img/gift-box-full.jpg" alt="Коледна подаръчна кутия с 10 кг микс ябълки, вързана с червена панделка" width="1254" height="1254" loading="lazy" decoding="async" /></div>
+        <a class="gift__frame" data-gift href="produkt-koledna-podarachna-kutiya-miks.html" aria-label="Коледна подаръчна кутия — към страницата на подаръка"><img src="img/gift-box-full.jpg" alt="Коледна подаръчна кутия с 10 кг микс ябълки, вързана с червена панделка" width="1254" height="1254" loading="lazy" decoding="async" /></a>
         <span class="gift__seal" aria-hidden="true"><small>10 кг</small><b>22 €</b></span>
         <span class="gift__note" aria-hidden="true">с панделка!</span>
       </figure>
 
       <div class="gift__buy reveal">
-        <p class="gift__when">Поръчай сега и получи на:</p>
-        <div class="gift__dates" role="group" aria-label="Дата на получаване">
-          <button type="button" class="gd" data-d="21"><b>21</b><span>декември</span><small>понеделник</small></button>
-          <button type="button" class="gd" data-d="22"><b>22</b><span>декември</span><small>вторник</small></button>
-          <button type="button" class="gd" data-d="23"><b>23</b><span>декември</span><small>сряда</small></button>
-        </div>
+        <p class="gift__wish">Зарадвай близък със здравословен подарък</p>
         <div class="gift__cta">
           <p class="gift__price"><span>10 кг микс</span><strong><span id="giftPrice">22</span> €</strong></p>
-          <button type="button" class="btn btn--primary" id="giftAdd">Поръчай подаръка <svg class="ico"><use href="#i-arrow"/></svg></button>
+          <a class="btn btn--primary" data-gift href="produkt-koledna-podarachna-kutiya-miks.html">Виж подаръка <svg class="ico"><use href="#i-arrow"/></svg></a>
         </div>
         <p class="gift__fine"><svg class="ico"><use href="#i-box"/></svg>Доставка до офис или адрес в цяла България · плащане при получаване</p>
       </div>
@@ -1022,8 +1017,8 @@
   <script src="um-data.js?v=7"></script>
   <script src="um-track.js?v=7"></script>
   <script src="articles.js?v=15"></script>
-  <script src="script.js?v=60"></script>
+  <script src="script.js?v=61"></script>
   <script src="products-pages.js?v=4be1d7d1"></script>
-  <script src="um-products.js?v=7"></script>
+  <script src="um-products.js?v=8"></script>
 </body>
 </html>

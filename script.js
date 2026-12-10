@@ -517,34 +517,19 @@ const imgFb = u => localImg(u) ? ' data-fb="' + String(u).replace(/&/g, '&amp;')
   });
 
   /* --- коледният банер „Подари Коледен подарък“ ---
-     Показва се само докато подаръчната кутия е включен продукт в базата и има дата, за която поръчката още стига навреме:
-     пратката пътува един ден, затова дата се предлага до два дни преди нея (за 23.12 — до 21.12 включително).
-     Избраната дата влиза в поръчката като част от реда на продукта. ?gift=preview показва банера и без включен продукт. */
+     Показва се само докато подаръчната кутия е включен продукт в базата. Кутията не стои в магазина:
+     купува се от собствената си страница, към която води банерът. ?gift=preview показва банера и без включен продукт. */
+  const giftEl = document.getElementById('gift'), giftId = giftEl ? giftEl.dataset.pid : '';
   function giftSetup() {
-    const el = document.getElementById('gift'); if (!el || el.dataset.on) return;
-    const preview = /[?&]gift=preview\b/.test(location.search);
-    const p = byId.get(el.dataset.pid) || (preview ? { id: el.dataset.pid, name: el.dataset.name, price: +el.dataset.price, unit_kg: +el.dataset.kg, unit_label: 'кутия', sale_type: 'unit' } : null);
-    if (!p) return;
-    const now = new Date(), ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-    const last = d => { const x = new Date(2026, 11, +d - 2); return ymd(x); };      /* последният ден за поръчка за тази дата */
-    const dates = Array.from(el.querySelectorAll('.gd'));
-    dates.forEach(b => { if (!preview && ymd(now) > last(b.dataset.d)) { b.disabled = true; b.classList.add('gd--gone'); } });
-    const open = dates.filter(b => !b.disabled);
-    if (!open.length) return;
-    const pick = b => dates.forEach(x => { const on = x === b; x.classList.toggle('active', on); x.setAttribute('aria-pressed', on ? 'true' : 'false'); });
-    pick(open[0]);
-    el.querySelector('#giftPrice').textContent = fmtNum(priceOf(p));
-    const img = el.querySelector('.gift__frame img');
-    if (p.image_url) { img.src = imgSrc(p.image_url); if (localImg(p.image_url)) img.dataset.fb = p.image_url; }
-    el.addEventListener('click', e => {
-      const d = e.target.closest('.gd');
-      if (d && !d.disabled) return pick(d);
-      if (!e.target.closest('#giftAdd')) return;
-      const day = (dates.find(x => x.classList.contains('active')) || open[0]).dataset.d;
-      addToCart({ id: 'p-' + p.id + '-d' + day, type: 'unit', name: p.name, meta: 'получаване на ' + day + '.12 · ' + fmtNum(priceOf(p)) + ' € / ' + (p.unit_label || 'бр.'),
-        icon: '🎁', img: p.image_url || '', unitPrice: priceOf(p), qty: 1, kg: +p.unit_kg || 10 });
-      openCart();
-    });
+    const el = giftEl; if (!el || el.dataset.on) return;
+    const p = byId.get(giftId);
+    if (!p && !/[?&]gift=preview\b/.test(location.search)) return;
+    if (p) {
+      el.querySelector('#giftPrice').textContent = fmtNum(priceOf(p));
+      if (p.image_url) el.querySelector('.gift__frame img').src = imgSrc(p.image_url);
+      const url = window.umProductUrl && window.umProductUrl(p);
+      if (url) el.querySelectorAll('a[data-gift]').forEach(a => { a.href = url; });
+    }
     el.dataset.on = '1';
     el.hidden = false;
     refresh(el);
@@ -568,7 +553,7 @@ const imgFb = u => localImg(u) ? ' data-fb="' + String(u).replace(/&/g, '&amp;')
     });
     if (grid && products && products.length) {
       byId.clear(); products.forEach(p => byId.set(String(p.id), p));
-      grid.innerHTML = products.map(card).join('');
+      grid.innerHTML = products.filter(p => String(p.id) !== giftId).map(card).join('');   /* подаръчната кутия е само в банера */
       productSchema(products);
       grid.querySelectorAll('.variety').forEach((c, i) => { c.style.viewTransitionName = 'shop-card-' + i; });
       refresh(grid);

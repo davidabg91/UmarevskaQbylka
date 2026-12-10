@@ -58,6 +58,10 @@
   /* снимка, която се показва цяла, без изрязване (напр. готова рекламна картичка с надпис): името на файла завършва на „-full“ */
   var WHOLE = /-full\.(?:jpe?g|png|webp)$/i;
   function whole(p) { return WHOLE.test(p.image_url || ''); }
+  /* продукти, които се продават само през собствената си страница (напр. коледната кутия от банера):
+     не се показват в магазина и в „още продукти“ */
+  var HIDDEN = ['1771b64c-ecb6-4f8e-80bd-c0f5f8c4a76d'];
+  function hidden(p) { return HIDDEN.indexOf(String(p.id)) >= 0; }
   function fbAttr(p) { return localImg(p.image_url) ? ' data-fb="' + esc(p.image_url) + '"' : ''; }
   /* снимката за споделяне и за търсачките — JPEG копието, с пълен адрес */
   function shareImg(p) { var l = localImg(p.image_url, 'jpg'); return l && (!hasFile || hasFile(l)) ? SITE + l : absUrl(p.image_url); }
@@ -177,7 +181,7 @@
   }
 
   var API = { SITE: SITE, BRAND: BRAND, esc: esc, fmt: fmt, slugify: slugify, nameOf: nameOf, descOf: descOf, unitOf: unitOf, priceOf: priceOf,
-    promoOf: promoOf, absUrl: absUrl, shareImg: shareImg, setFileCheck: function (f) { hasFile = f; }, mainHtml: mainHtml, moreCard: moreCard, schema: schema,
+    promoOf: promoOf, absUrl: absUrl, shareImg: shareImg, setFileCheck: function (f) { hasFile = f; }, mainHtml: mainHtml, moreCard: moreCard, hidden: hidden, schema: schema,
     sizesOf: sizesOf, sizeLabel: sizeLabel, baseOf: baseOf, minPriceOf: minPriceOf, fromOf: fromOf, sizesHtml: sizesHtml };
   if (typeof module !== 'undefined' && module.exports) { module.exports = API; return; }   /* генераторът спира тук */
 
@@ -330,6 +334,6 @@
     document.title = nameOf(p) + ' — от производител | ' + BRAND;
     root.innerHTML = mainHtml(p);
     bind(p);
-    if (more) more.innerHTML = list.filter(function (x) { return x !== p; }).slice(0, 3).map(function (x) { return moreCard(x, pageOf(x)); }).join('');
+    if (more) more.innerHTML = list.filter(function (x) { return x !== p && !hidden(x); }).slice(0, 3).map(function (x) { return moreCard(x, pageOf(x)); }).join('');
   }).catch(notFound);
 })();

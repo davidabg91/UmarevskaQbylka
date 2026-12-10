@@ -28,7 +28,7 @@ const write = (f, s) => fs.writeFileSync(path.join(ROOT, f), s);
 const exists = f => fs.existsSync(path.join(ROOT, f));
 const today = new Date().toISOString().slice(0, 10);
 const MANIFEST = 'products-pages.js';
-const VER = { css: 6, js: 7, rv: 2 };   /* вдигат се при промяна на product.css / um-products.js / um-reviews.js */
+const VER = { css: 6, js: 8, rv: 2 };   /* вдигат се при промяна на product.css / um-products.js / um-reviews.js */
 
 function replaceOnce(s, re, to, what) {
   if (!re.test(s)) throw new Error('Шаблонът не съдържа: ' + what);
@@ -170,7 +170,9 @@ function mirrorImages() {
   <script type="application/json" id="productData">${json}</script>
 `;
     const main = `<main class="product" id="productRoot" data-pid="${esc(p.id)}">\n    ${P.mainHtml(p)}\n  </main>`;
-    const others = [1, 2, 3].map(k => products[(i + k) % products.length]).filter((x, k, a) => x !== p && a.indexOf(x) === k);
+    const pool = products.filter(x => !P.hidden(x));
+    const at = Math.max(0, pool.indexOf(p));
+    const others = [1, 2, 3].map(k => pool[(at + k) % pool.length]).filter((x, k, a) => x !== p && a.indexOf(x) === k);
     write(file, page(head, main, others.map(x => '\n      ' + P.moreCard(x, fileOf.get(x.id))).join('') + '\n    '));
   });
 
