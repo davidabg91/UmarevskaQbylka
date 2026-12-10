@@ -516,6 +516,40 @@ const imgFb = u => localImg(u) ? ' data-fb="' + String(u).replace(/&/g, '&amp;')
     openCart();
   });
 
+  /* --- коледният банер „Подари Коледен подарък“ ---
+     Показва се само докато подаръчната кутия е включен продукт в базата и има дата, за която поръчката още стига навреме:
+     пратката пътува един ден, затова дата се предлага до два дни преди нея (за 23.12 — до 21.12 включително).
+     Избраната дата влиза в поръчката като част от реда на продукта. ?gift=preview показва банера и без включен продукт. */
+  function giftSetup() {
+    const el = document.getElementById('gift'); if (!el || el.dataset.on) return;
+    const preview = /[?&]gift=preview\b/.test(location.search);
+    const p = byId.get(el.dataset.pid) || (preview ? { id: el.dataset.pid, name: el.dataset.name, price: +el.dataset.price, unit_kg: +el.dataset.kg, unit_label: 'кутия', sale_type: 'unit' } : null);
+    if (!p) return;
+    const now = new Date(), ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    const last = d => { const x = new Date(2026, 11, +d - 2); return ymd(x); };      /* последният ден за поръчка за тази дата */
+    const dates = Array.from(el.querySelectorAll('.gd'));
+    dates.forEach(b => { if (!preview && ymd(now) > last(b.dataset.d)) { b.disabled = true; b.classList.add('gd--gone'); } });
+    const open = dates.filter(b => !b.disabled);
+    if (!open.length) return;
+    const pick = b => dates.forEach(x => { const on = x === b; x.classList.toggle('active', on); x.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+    pick(open[0]);
+    el.querySelector('#giftPrice').textContent = fmtNum(priceOf(p));
+    const img = el.querySelector('.gift__frame img');
+    if (p.image_url) { img.src = imgSrc(p.image_url); if (localImg(p.image_url)) img.dataset.fb = p.image_url; }
+    el.addEventListener('click', e => {
+      const d = e.target.closest('.gd');
+      if (d && !d.disabled) return pick(d);
+      if (!e.target.closest('#giftAdd')) return;
+      const day = (dates.find(x => x.classList.contains('active')) || open[0]).dataset.d;
+      addToCart({ id: 'p-' + p.id + '-d' + day, type: 'unit', name: p.name, meta: 'получаване на ' + day + '.12 · ' + fmtNum(priceOf(p)) + ' € / ' + (p.unit_label || 'бр.'),
+        icon: '🎁', img: p.image_url || '', unitPrice: priceOf(p), qty: 1, kg: +p.unit_kg || 10 });
+      openCart();
+    });
+    el.dataset.on = '1';
+    el.hidden = false;
+    refresh(el);
+  }
+
   /* началният екран чака магазина (до тавана си), за да не се прерисува по време на входната анимация;
      ако базата закъснее повече, картите се сменят чак след анимацията */
   window.umBootWait(Promise.all([
@@ -540,6 +574,7 @@ const imgFb = u => localImg(u) ? ' data-fb="' + String(u).replace(/&/g, '&amp;')
       refresh(grid);
     }
     if (subGrid && plans && plans.length) { subGrid.innerHTML = plans.map(planCard).join(''); refresh(subGrid); }
+    giftSetup();
     const filters = document.querySelector('.shop__filters');
     if (filters && banner && banner.active && banner.text && (!banner.until || banner.until >= today)) {
       const b = document.createElement('p');

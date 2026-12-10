@@ -1,6 +1,11 @@
 /* Генерирано от tools/build-products.js — не редактирайте на ръка. */
 window.UM_PRODUCT_PAGES = [
  {
+  "id": "1771b64c-ecb6-4f8e-80bd-c0f5f8c4a76d",
+  "name": "Коледна подаръчна кутия (микс)",
+  "file": "produkt-koledna-podarachna-kutiya-miks.html"
+ },
+ {
   "id": "3719e3cd-9fb4-4fae-807d-60e004bb7c52",
   "name": "Фуджи",
   "file": "produkt-yabalki-fudzhi.html"
@@ -16,14 +21,14 @@ window.UM_PRODUCT_PAGES = [
   "file": "produkt-yabalki-zlatna-prevazhodna.html"
  },
  {
-  "id": "1057ba7a-4918-4f19-a816-ae2b91cd6e8d",
-  "name": "Моди",
-  "file": "produkt-yabalki-modi.html"
- },
- {
   "id": "e72f399b-52ae-4783-a28d-b52827c23840",
   "name": "Флорина",
   "file": "produkt-yabalki-florina.html"
+ },
+ {
+  "id": "1057ba7a-4918-4f19-a816-ae2b91cd6e8d",
+  "name": "Моди",
+  "file": "produkt-yabalki-modi.html"
  },
  {
   "id": "f8d08804-72df-4069-9d30-9c502b1a76cb",
