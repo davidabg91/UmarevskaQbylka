@@ -1850,6 +1850,9 @@
           <label class="field">Адрес<input id="cfEAddr" maxlength="300" value="${esc(E.address)}" placeholder="ул., №, или местност" /></label></div>
         <label class="field">Изплащане на наложения платеж<select id="cfEPayout">${payoutOptions(E.payout || '')}</select></label>
         <p class="note" id="cfEPayoutNote">${payoutNote()}</p>
+        <label class="check"><input type="checkbox" id="cfESms"${E.sms !== false ? ' checked' : ''} /> SMS известие до получателя</label>
+        <label class="check"><input type="checkbox" id="cfEFragile"${E.fragile !== false ? ' checked' : ''} /> Чуплива пратка — „ЧУПЛИВО!“ пред съдържанието на товарителницата</label>
+        <p class="note">SMS известието е платена услуга на Еконт (около 0,11 €). Влиза в цената на доставката, която плаща получателят, и в цената, която сайтът показва при поръчка.</p>
       </fieldset>
       <fieldset class="fieldset"><legend>Спиди</legend>
         ${accForm('speedy', 'API акаунт от Спиди')}
@@ -1889,7 +1892,8 @@
       sender: { name: val('cfName'), contact: val('cfContact'), phone: val('cfPhone'), email: val('cfEmail') },
       econt: { demo: checked('cfDemo'), from: val('cfEFrom'), office: $('#ceOffice').value || st.econt.office, officeName: pickedOfficeName('ce') || st.econt.officeName,
         city: val('cfECity'), postCode: val('cfEPost'), address: val('cfEAddr'),
-        payout: val('cfEPayout'), payoutName: val('cfEPayout') ? $('#cfEPayout').selectedOptions[0].textContent : '' },
+        payout: val('cfEPayout'), payoutName: val('cfEPayout') ? $('#cfEPayout').selectedOptions[0].textContent : '',
+        sms: checked('cfESms'), fragile: checked('cfEFragile') },
       speedy: { from: val('cfSFrom'), office: $('#csOffice').value || st.speedy.office, officeName: pickedOfficeName('cs') || st.speedy.officeName, service: +val('cfSService') || 505 },
       pigeon: { from: val('cfGFrom'), office: $('#cgOffice').value || (st.pigeon || {}).office || '', officeName: pickedOfficeName('cg') || (st.pigeon || {}).officeName || '',
         city: $('#cgOffice').value ? val('cgCity') : (st.pigeon || {}).city || '', length: numOr(val('cfGLen'), 40), width: numOr(val('cfGWid'), 30), height: numOr(val('cfGHei'), 25) },

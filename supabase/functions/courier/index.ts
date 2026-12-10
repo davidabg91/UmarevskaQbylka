@@ -49,6 +49,7 @@ type Settings = {
   econt: {
     demo: boolean; from: "office" | "address"; office: string; officeName: string; city: string; postCode: string; address: string;
     payout: string; payoutName: string;      // споразумение за изплащане на наложения платеж ("" = по подразбиране в Еконт)
+    sms: boolean; fragile: boolean;          // SMS известяване на получателя; „ЧУПЛИВО!“ в съдържанието
   };
   speedy: { from: "office" | "address"; office: string; officeName: string; service: number };
   pigeon: { from: "office" | "address"; office: string; officeName: string; city: string; length: number; width: number; height: number };
@@ -59,7 +60,7 @@ type Settings = {
 };
 const DEFAULTS: Settings = {
   sender: { name: "", contact: "", phone: "", email: "" },
-  econt: { demo: true, from: "office", office: "", officeName: "", city: "", postCode: "", address: "", payout: "", payoutName: "" },
+  econt: { demo: true, from: "office", office: "", officeName: "", city: "", postCode: "", address: "", payout: "", payoutName: "", sms: true, fragile: true },
   speedy: { from: "office", office: "", officeName: "", service: 505 },
   pigeon: { from: "office", office: "", officeName: "", city: "", length: 40, width: 30, height: 25 },
   contents: "Ябълки",
@@ -93,6 +94,7 @@ function cleanSettings(x: any): Settings {
       demo: !!x?.econt?.demo, from: from(x?.econt?.from), office: cut(x?.econt?.office, 20), officeName: cut(x?.econt?.officeName, 200),
       city: cut(x?.econt?.city, 120), postCode: cut(x?.econt?.postCode, 10), address: cut(x?.econt?.address, 300),
       payout: cut(x?.econt?.payout, 40), payoutName: cut(x?.econt?.payout, 40) ? cut(x?.econt?.payoutName, 200) : "",
+      sms: x?.econt?.sms !== false, fragile: x?.econt?.fragile !== false,
     },
     speedy: {
       from: from(x?.speedy?.from), office: cut(x?.speedy?.office, 20), officeName: cut(x?.speedy?.officeName, 200),
@@ -224,6 +226,7 @@ async function buildJob(order: any, f: any): Promise<{ job: C.Job; env: "live" |
     payAfterAccept: f?.payAfterAccept == null ? s.payAfterAccept : !!f.payAfterAccept,
     service: s.speedy.service,
   };
+  if (courier === "econt") { job.sms = s.econt.sms; job.fragile = s.econt.fragile; }
   /* в тестов режим акаунтът е на Еконт, не на собственика — неговото споразумение там не важи */
   if (courier === "econt" && !c.demo && cod > 0 && s.econt.payout) {
     job.payout = s.econt.payout;
@@ -330,6 +333,7 @@ const ACTIONS: Record<string, (x: Ctx) => Promise<unknown>> = {
     const s = cleanSettings(body.settings);
     const old = await getSettings();
     if (!body.settings?.pigeon) s.pigeon = old.pigeon;   // стара отворена страница на панела не знае за Pigeon
+    if (body.settings?.econt?.sms === undefined) { s.econt.sms = old.econt.sms; s.econt.fragile = old.econt.fragile; }   // …нито за SMS и „чупливо“
     if (body.settings?.econt?.payout === undefined) { s.econt.payout = old.econt.payout; s.econt.payoutName = old.econt.payoutName; }   // …нито за изплащането
     await setPriv("courier_settings", JSON.stringify(s));
     return { settings: s };

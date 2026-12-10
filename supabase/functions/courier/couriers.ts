@@ -33,6 +33,8 @@ export type Job = Conn & {
   payoutClient?: string;    // …и името на клиента по него: Еконт отказва, ако подателят не се казва точно така
   packing?: boolean;        // Еконт: споразумението е „по департамент“ → към товарителницата върви опис на стоката
   items?: Item[];           // стоката от поръчката (за описа)
+  sms?: boolean;            // Еконт: SMS известяване на получателя (платена услуга, плаща я получателят с доставката)
+  fragile?: boolean;        // Еконт: пратката е чуплива — пише се в съдържанието (в API-то няма отделно поле)
 };
 export type Item = { name: string; qty: number; price: number };   // price = цена за един брой
 export type Line = { text: string; price: number };
@@ -148,7 +150,7 @@ async function econtLabel(job: Job) {
     packCount: job.packs,
     shipmentType: "PACK",
     weight: job.weight,
-    shipmentDescription: cut(job.contents, 100) || "Ябълки",
+    shipmentDescription: econtContents(job),
     orderNumber: cut(job.ref, 30),
     paymentReceiverMethod: "cash",             // доставката се плаща от получателя
   };
@@ -182,9 +184,16 @@ async function econtLabel(job: Job) {
       if (job.packing) Object.assign(label, { packingListType: "digital", packingList: econtPackingList(job) });
     }
   }
+  if (job.sms) services.smsNotification = true;   // „SMS известяване“ — услуга по тарифата на Еконт
   if (Object.keys(services).length) label.services = services;
   if (job.payAfterAccept) label.payAfterAccept = true;
   return label;
+}
+/* Съдържанието, както излиза на етикета. В API-то на Еконт няма поле „чупливо“ (има само keepUpright — „не накланяй“),
+   затова бележката е в описанието: то се печата на товарителницата и се вижда в системата им. */
+export function econtContents(job: Job) {
+  const text = cut(job.contents, 100) || "Ябълки";
+  return job.fragile && !/чуплив/i.test(text) ? cut("ЧУПЛИВО! " + text, 100) : text;
 }
 /* Опис на стоката. При споразумение „по департамент“ Еконт приема парите от името на търговеца и иска да знае
    какво се продава: фактура или опис. Всеки ред е с брой 1 и цялата си сума (количеството е в текста), така че
