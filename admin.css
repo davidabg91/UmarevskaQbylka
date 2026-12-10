@@ -286,6 +286,11 @@ td.num .shipmini{text-align:right}
 .mailmark--got{background:#e0a82e;color:#fff}
 .mailmark--gotnew{background:#fbe7b5;color:#8a6410;box-shadow:inset 0 0 0 1px #e0a82e}
 .mailmark--got2{background:transparent;color:#8a6410;box-shadow:inset 0 0 0 1px #ecd196}
+.mailmark--repeat{background:#dcecf7;color:#1f5a85}
+.chist{list-style:none;margin:.4rem 0 0;padding:0;display:grid;gap:.3rem;font-size:.88rem}
+.chist li{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem}
+.chist li>span:first-child{min-width:2.6em;font-weight:700;color:var(--muted)}
+.chist li.is-cur{font-weight:700}
 .orevs{gap:.4rem}
 .orev{list-style:none;margin:.2rem 0 0;padding:0;display:grid;gap:.45rem;text-transform:none;letter-spacing:normal;font-weight:400;font-size:.9rem;color:var(--ink)}
 .orevs .note,.orevs .actions{text-transform:none;letter-spacing:normal;font-weight:400}

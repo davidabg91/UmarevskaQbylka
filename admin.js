@@ -374,10 +374,10 @@
         <td>${esc(o.customer_name)}<small><span class="mono">${esc(o.code)}</span> · ${esc(fmtShort(o.created_at))}</small></td>
         <td class="num">${money(o.total)}</td><td class="num">${badge(ORDER_ST, o.status)}${shipMini(o)}</td></tr>`).join('') + '</tbody></table></div>';
     }
-    const idx = revIndex();
+    const idx = revIndex(), ci = custIndex();
     return `<div class="tablewrap"><table><thead><tr><th>Номер</th><th>Дата</th><th>Клиент</th><th>Продукти</th><th class="num">Сума</th><th>Статус</th></tr></thead><tbody>` +
       rows.map(o => `<tr class="rowlink" data-order="${esc(o.id)}" tabindex="0"><td class="mono">${esc(o.code)}</td><td>${esc(fmtDT(o.created_at))}</td>
-        <td>${esc(o.customer_name)}<small>${esc(o.phone)}</small>${mailMarks(o, idx)}</td>
+        <td>${esc(o.customer_name)}<small>${esc(o.phone)}</small>${mailMarks(o, idx, ci)}</td>
         <td>${(o.items || []).map(i => esc(i.name) + ' × ' + esc(i.qty)).join('<br>')}<small>${esc(deliveryText(o))}</small></td>
         <td class="num">${money(o.total)}${o.discount_code ? `<small class="disc-mini" title="код ${esc(o.discount_code)}">−${esc(o.discount_percent)}% код</small>` : ''}</td><td>${badge(ORDER_ST, o.status)}${shipMini(o)}</td></tr>`).join('') + '</tbody></table></div>';
   }
@@ -408,6 +408,22 @@
     });
     return { byOrder, phones };
   }
+  /* всички поръчки на един клиент (по телефона, иначе по имейла), подредени от първата към последната */
+  const custKey = o => phoneKey(o.phone) || String(o.email || '').trim().toLowerCase();
+  function custIndex() {
+    const by = {};
+    S.orders.forEach(o => { const k = custKey(o); if (k) (by[k] || (by[k] = [])).push(o); });
+    Object.keys(by).forEach(k => by[k].sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0)));
+    return by;
+  }
+  /* 1-ва, 2-ра, 3-та, 7-ма, 11-та, 21-ва … */
+  const ordinal = n => { const t = n % 100, u = n % 10; return n + '-' + (t > 10 && t < 20 ? 'та' : u === 1 ? 'ва' : u === 2 ? 'ра' : u === 7 || u === 8 ? 'ма' : 'та'); };
+  function custPlace(o, ci) { const list = ci[custKey(o)] || [o]; return { list, n: list.indexOf(o) + 1, total: list.length }; }
+  function repeatMark(o, ci) {
+    const p = custPlace(o, ci);
+    if (p.total < 2) return '';
+    return `<span class="mailmark mailmark--repeat" title="${esc('Клиентът има общо ' + p.total + ' поръчки (по телефона). Тази е ' + ordinal(p.n) + 'та.')}">↻ ${ordinal(p.n)} поръчка от ${p.total}</span>`;
+  }
   /* други поръчки на същия клиент, от които има отзив */
   const otherRevOrders = (o, idx) => { const k = phoneKey(o.phone), set = k && idx.phones[k]; return set ? [...set].filter(id => id !== o.id) : []; };
   const revWord = n => n === 1 ? 'отзив' : 'отзива';
@@ -421,8 +437,8 @@
     const other = otherRevOrders(o, idx);
     return other.length ? `<span class="mailmark mailmark--got2" title="Този клиент (същият телефон) е оставил отзив от друга своя поръчка">☆ Има отзив (друга поръчка)</span>` : '';
   }
-  function mailMarks(o, idx) {
-    const m = sentList(o).map(x => `<span class="mailmark${x.cls}" title="${esc(x.text + ' — ' + fmtDT(x.at))}">${x.label}</span>`).join('') + (idx ? revMarks(o, idx) : '');
+  function mailMarks(o, idx, ci) {
+    const m = (ci ? repeatMark(o, ci) : '') + sentList(o).map(x => `<span class="mailmark${x.cls}" title="${esc(x.text + ' — ' + fmtDT(x.at))}">${x.label}</span>`).join('') + (idx ? revMarks(o, idx) : '');
     return m ? '<span class="mailmarks">' + m + '</span>' : '';
   }
   /* отбелязва в поръчката, че съобщението за отзив е копирано / отворено в Viber или SMS */
@@ -1401,6 +1417,14 @@
       <a class="btn btn--ghost btn--sm" href="https://wa.me/${esc(intl(phone).replace('+', ''))}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
       ${email ? `<a class="btn btn--ghost btn--sm" href="mailto:${esc(email)}">Имейл</a>` : ''}</div>`;
 
+  /* в поръчката: коя поред е за клиента и кои са другите му поръчки */
+  function custHistory(o) {
+    const p = custPlace(o, custIndex());
+    if (p.total < 2) return '<dt>Поръчки</dt><dd>Първа поръчка на клиента</dd>';
+    return `<dt>Поръчки</dt><dd><b>${ordinal(p.n)} поръчка</b> от общо ${p.total} на този клиент
+      <ul class="chist">${p.list.map((x, i) => x === o ? `<li class="is-cur"><span>${ordinal(i + 1)}</span> ${esc(x.code)} · ${esc(fmtShort(x.created_at))} · ${money(x.total)} <span class="note">(тази)</span></li>`
+        : `<li><span>${ordinal(i + 1)}</span> <button class="linkbtn" data-order="${esc(x.id)}">${esc(x.code)}</button> · ${esc(fmtShort(x.created_at))} · ${money(x.total)} ${badge(ORDER_ST, x.status)}</li>`).join('')}</ul></dd>`;
+  }
   /* в поръчката: какви отзиви е оставил клиентът */
   function orderRevs(o) {
     const idx = revIndex(), own = idx.byOrder[o.id] || [], other = otherRevOrders(o, idx).map(id => S.orders.find(x => x.id === id)).filter(Boolean);
@@ -1415,7 +1439,7 @@
     if (!S.lb || S.lb.orderId !== o.id) lbInit(o); else lbRead();
     openDrawer(`<div class="drawer__head"><div><h2>Поръчка ${esc(o.code)}</h2><span class="note">${esc(fmtDT(o.created_at))}</span></div><button class="drawer__close" data-close-drawer aria-label="Затвори">✕</button></div>
       <div>${badge(ORDER_ST, o.status)}</div>
-      <dl class="kv"><dt>Клиент</dt><dd>${esc(o.customer_name)}</dd><dt>Телефон</dt><dd>${esc(o.phone)}</dd>${o.email ? `<dt>Имейл</dt><dd>${esc(o.email)}</dd>` : ''}
+      <dl class="kv"><dt>Клиент</dt><dd>${esc(o.customer_name)}</dd>${custHistory(o)}<dt>Телефон</dt><dd>${esc(o.phone)}</dd>${o.email ? `<dt>Имейл</dt><dd>${esc(o.email)}</dd>` : ''}
         <dt>Получаване</dt><dd>${esc(deliveryText(o))}</dd>
         ${o.delivery === 'office' ? `<dt>Офис</dt><dd>${esc(o.office_name || '—')}${o.office_code ? ' <span class="note">(код ' + esc(o.office_code) + ')</span>' : ''}</dd>` : ''}
         ${o.delivery === 'address' ? `<dt>Адрес</dt><dd>${esc([o.city, o.address].filter(Boolean).join(', ') || '—')}</dd>` : ''}
