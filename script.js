@@ -420,7 +420,7 @@ const imgFb = u => localImg(u) ? ' data-fb="' + String(u).replace(/&/g, '&amp;')
       </article>`;
     }
     return `<article class="variety reveal" style="--c:${color(p.color)}" data-category="${esc(p.category)}" data-pid="${esc(p.id)}" data-tilt>
-      <div class="variety__top"><img src="${esc(imgSrc(p.image_url))}"${imgFb(p.image_url)} alt="${esc(p.name)}" loading="lazy" /></div>
+      <div class="variety__top${/-full\.(?:jpe?g|png|webp)$/i.test(p.image_url || '') ? ' variety__top--whole' : ''}"><img src="${esc(imgSrc(p.image_url))}"${imgFb(p.image_url)} alt="${esc(p.name)}" loading="lazy" /></div>
       ${promoBadge(p)}
       <h3>${esc(p.name)}</h3>
       ${ratingHtml(p)}

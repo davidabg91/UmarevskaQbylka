@@ -55,6 +55,9 @@
   var hasFile = null;   /* генераторът проверява дали копието наистина е на диска */
   function localImg(u, ext) { var m = MIRROR.exec(u || ''); return m ? 'img/p/' + m[1] + '.' + (ext || 'webp') : ''; }
   function imgOf(p) { return localImg(p.image_url) || p.image_url || 'img/apples.jpg'; }
+  /* снимка, която се показва цяла, без изрязване (напр. готова рекламна картичка с надпис): името на файла завършва на „-full“ */
+  var WHOLE = /-full\.(?:jpe?g|png|webp)$/i;
+  function whole(p) { return WHOLE.test(p.image_url || ''); }
   function fbAttr(p) { return localImg(p.image_url) ? ' data-fb="' + esc(p.image_url) + '"' : ''; }
   /* снимката за споделяне и за търсачките — JPEG копието, с пълен адрес */
   function shareImg(p) { var l = localImg(p.image_url, 'jpg'); return l && (!hasFile || hasFile(l)) ? SITE + l : absUrl(p.image_url); }
@@ -113,8 +116,8 @@
     var extra = p.lead && p.description && clean(p.description) !== desc ? clean(p.description) : '';
     return '<nav class="product__crumbs" aria-label="Път до страницата"><a href="./">Начало</a><span aria-hidden="true">›</span><a href="./#shop">Магазин</a><span aria-hidden="true">›</span><span>' + esc(name) + '</span></nav>'
       + '<div class="product__grid" style="--c:' + color(p.color) + '">'
-      + '<div class="product__media"><img src="' + esc(imgOf(p)) + '"' + fbAttr(p) + ' alt="' + esc(name) + ' — ' + BRAND + '" fetchpriority="high" />'
-      + (p.note ? '<span class="product__note" aria-hidden="true">' + esc(p.note) + '</span>' : '') + '</div>'
+      + '<div class="product__media' + (whole(p) ? ' product__media--full' : '') + '"><img src="' + esc(imgOf(p)) + '"' + fbAttr(p) + ' alt="' + esc(name) + ' — ' + BRAND + '" fetchpriority="high" />'
+      + (p.note && !whole(p) ? '<span class="product__note" aria-hidden="true">' + esc(p.note) + '</span>' : '') + '</div>'
       + '<div class="product__info">'
       + '<span class="post__cat">' + esc(p.badge || CATS[p.category] || 'Магазин') + '</span>'
       + '<h1 class="product__title">' + esc(name) + '</h1>'
@@ -138,7 +141,7 @@
   /* карта „друг продукт“ под основния */
   function moreCard(p, url) {
     var d = descOf(p);
-    return '<a class="post" href="' + esc(url) + '"><div class="post__cover"><img src="' + esc(imgOf(p)) + '"' + fbAttr(p) + ' alt="' + esc(nameOf(p)) + '" loading="lazy" decoding="async"></div>'
+    return '<a class="post" href="' + esc(url) + '"><div class="post__cover' + (whole(p) ? ' post__cover--whole' : '') + '"><img src="' + esc(imgOf(p)) + '"' + fbAttr(p) + ' alt="' + esc(nameOf(p)) + '" loading="lazy" decoding="async"></div>'
       + '<div class="post__body"><span class="post__cat">' + fromOf(p) + ' € / ' + esc(unitOf(p)) + '</span><h3 class="post__title">' + esc(nameOf(p)) + '</h3>'
       + '<p class="post__excerpt">' + esc(d.length > 130 ? d.slice(0, 127).replace(/\s+\S*$/, '') + '…' : d) + '</p>'
       + '<span class="post__more">Към продукта <svg class="ico"><use href="#i-arrow"/></svg></span></div></a>';
