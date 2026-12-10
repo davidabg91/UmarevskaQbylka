@@ -1956,28 +1956,18 @@ renderCart();
 })();
 
 /* ---------- НАТРУПАН СНЯГ ВЪРХУ БУТОНИТЕ (Коледа) ----------
-   За всеки бутон се рисува SVG „шапка“ от сняг по истинската му форма: снегът е най-дебел по равния горен ръб
-   и изтънява към заоблените краища, където склонът е стръмен; горната повърхност е на неравни бучки,
-   отпред леко се надвесва над лицето на бутона и хвърля мека сянка върху него. Формата се пресмята
-   отново при промяна на размера; случайността е „посята“ от текста, за да не прескача. */
+   За всеки бутон се рисува SVG пряспа по истинската му форма (точки през ~1.2px, горна и долна линия в един path).
+   Случайността е „посята“ от текста на бутона — формата е неравна, но е една и съща при всяко презареждане.
+   Горе: дебелина ~7.6px + 4 синусоиди + гаусови преспи; долу: ~1.7px под ръба със заоблени „свлечени“ езичета;
+   краищата са заоблени (четвърт кръг), снегът следва дъгата на ъгъла най-много 6.5px и надвисва до 2px.
+   Обем: градиент бяло → синкаво, синкава сянка по долния ръб, светлина по горния, сянка отдясно на преспите,
+   едва доловима зърнистост, тъмна размазана сянка върху бутона и 2–3 проблясващи искрици. */
 (function buttonSnow() {
   let active = false;
   const NS = 'http://www.w3.org/2000/svg';
   let uid = 0;
   const hash = str => { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
   const rng = seed => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-  const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
-  /* гладка крива през точките (Catmull-Rom → кубични Безие) */
-  const curve = (pts, move) => {
-    let d = move ? 'M' + pts[0][0].toFixed(2) + ' ' + pts[0][1].toFixed(2) : 'L' + pts[0][0].toFixed(2) + ' ' + pts[0][1].toFixed(2);
-    for (let i = 0; i < pts.length - 1; i++) {
-      const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
-      d += 'C' + (p1[0] + (p2[0] - p0[0]) / 6).toFixed(2) + ' ' + (p1[1] + (p2[1] - p0[1]) / 6).toFixed(2) + ' '
-             + (p2[0] - (p3[0] - p1[0]) / 6).toFixed(2) + ' ' + (p2[1] - (p3[1] - p1[1]) / 6).toFixed(2) + ' '
-             + p2[0].toFixed(2) + ' ' + p2[1].toFixed(2);
-    }
-    return d;
-  };
 
   /* панелът „от с. Умаревци“ и бутоните се включват поотделно от панела */
   const wants = el => el.classList.contains('hero__eyebrow') ? XMAS.panel : XMAS.buttons;
@@ -1995,62 +1985,102 @@ renderCart();
     const b = parseFloat(cs.borderTopWidth) || 0;
     const R = Math.min(H / 2, W / 2, parseFloat(cs.borderTopLeftRadius) || 0);
     const light = btn.classList.contains('hero__eyebrow');   /* панелът „от с. Умаревци“ — само тънък слой */
-    const T = light ? Math.max(2.6, H * .085) : Math.max(4, Math.min(8.5, H * .15));   /* най-голяма дебелина на снега */
+    /* мащаб на всички вертикални размери: панелът е тънък, малките бутони — малко по-тънки */
+    const k = light ? .42 : Math.min(1, Math.max(.78, H / 54));
     const rand = rng(hash((btn.textContent || '').trim() + '|' + Math.round(W / 8)));
-    const waves = [70, 33, 15, 7].map((len, i) => ({ k: 2 * Math.PI / (len * (.8 + rand() * .4)), ph: rand() * 6.28, a: [.17, .12, .08, .045][i] }));
-    const lumps = Array.from({ length: 2 + Math.floor(rand() * 3) }, () => ({ x: R + rand() * Math.max(1, W - 2 * R), w: 7 + rand() * 16, a: .18 + rand() * .3 }));
-    const drips = Array.from({ length: light ? 1 : 1 + Math.floor(rand() * 3) }, () => ({ x: R + 6 + rand() * Math.max(1, W - 2 * R - 12), w: 3 + rand() * 5, a: (light ? .5 : 1.3) + rand() * (light ? 1 : 2.2) }));
-    const noise = x => waves.reduce((s, w) => s + Math.sin(x * w.k + w.ph) * w.a, 0)
-                     + lumps.reduce((s, l) => s + l.a * Math.exp(-((x - l.x) ** 2) / (2 * l.w * l.w)), 0);
-    const edge = x => {                                       /* горният ръб на бутона и колко е полегат там */
-      const dx = x < R ? R - x : x > W - R ? x - (W - R) : 0;
-      const c = R ? Math.sqrt(Math.max(0, 1 - (dx / R) ** 2)) : 1;
-      return { y: R - R * c, c };
-    };
-    const top = [], lip = [];
-    for (let x = 0; x <= W; x += 2) {
-      const e = edge(x), tp = smooth(.66, .985, e.c);   /* по стръмното на заоблените краища сняг не се задържа */
-      if (tp < .02) continue;
-      const th = T * Math.sqrt(tp) * Math.max(.35, .8 + noise(x));   /* корен → заоблени, а не изтънели краища */
-      const hang = tp * (light ? .6 : 1) * (1.1 + .9 * (Math.sin(x * .19 + waves[2].ph) * .5 + .5))
-                 + drips.reduce((s, d) => s + d.a * Math.exp(-((x - d.x) ** 2) / (2 * d.w * d.w)), 0) * tp;
-      top.push([x - b, e.y - th - b]);
-      lip.push([x - b, e.y + hang - b]);
-    }
-    if (top.length < 4) return;
-    const shape = curve(top, true) + curve(lip.reverse(), false) + 'Z';
+    const r = (a, z) => a + rand() * (z - a);
 
+    /* ---- горният ръб на бутона: следва дъгата на ъгъла, но снегът се спуска по нея най-много 6.5px ---- */
+    const MAXDROP = 6.5 * (light ? .7 : 1);
+    const drop = x => { const dx = x < R ? R - x : x > W - R ? x - (W - R) : 0; return R - Math.sqrt(Math.max(0, R * R - dx * dx)); };
+    const xcap = R > MAXDROP ? R - Math.sqrt(R * R - (R - MAXDROP) ** 2) : 0;   /* докъдето дъгата е спаднала с MAXDROP */
+    const xa = Math.max(-2, xcap - 2), xb = W - xa;                              /* надвисва най-много 2px извън бутона */
+    const edgeY = x => Math.min(MAXDROP, drop(Math.min(W, Math.max(0, x))));
+
+    /* ---- горна линия: основа ~7.6px + 4 синусоиди (период 16–86px) + преспи (гаусови, 2.4–6px, по една на ~75px) ---- */
+    const waves = [86, 47, 27, 16].map((p, i) => ({ k: 2 * Math.PI / (p * r(.85, 1.15)), ph: r(0, 6.28), a: [.75, .5, .35, .22][i] * k }));
+    const nDrifts = Math.max(1, Math.round((xb - xa) / 75));
+    const drifts = Array.from({ length: nDrifts }, (_, i) => {
+      const seg = (xb - xa) / nDrifts;
+      return { x: xa + seg * (i + r(.25, .75)), h: r(2.4, 6) * k, w: r(9, 20) };
+    });
+    const BASE = 7.6 * k, MINT = 4.5 * k;
+    const thick = x => Math.max(MINT, BASE + waves.reduce((s, w) => s + Math.sin(x * w.k + w.ph) * w.a, 0)
+      + drifts.reduce((s, d) => s + d.h * Math.exp(-((x - d.x) ** 2) / (2 * d.w * d.w)), 0));
+
+    /* ---- долна линия: ~1.7px под ръба + заоблени „свлечени“ езичета (по едно на ~24px, 2–10px, профил (1−t²)^0.62) ---- */
+    const nTongues = Math.max(1, Math.round((xb - xa) / 24));
+    const tongues = Array.from({ length: nTongues }, (_, i) => {
+      const seg = (xb - xa) / nTongues;
+      return { x: xa + seg * (i + r(.2, .8)), d: (2 + 8 * Math.pow(rand(), 2.3)) * (light ? .45 : k), hw: r(5, 12) };
+    });
+    const LIP = 1.7 * k;
+    const hang = x => tongues.reduce((m, t) => { const u = (x - t.x) / t.hw; return Math.abs(u) < 1 ? Math.max(m, t.d * Math.pow(1 - u * u, .62)) : m; }, 0);
+
+    /* ---- краищата: четвърт кръг (≈10px отгоре, ≈7px отдолу), а не изтънен връх ---- */
+    const RT = 10 * k, RB = 7 * k;
+    const circ = (rad, u) => u >= rad ? 0 : rad - Math.sqrt(Math.max(0, rad * rad - (rad - u) ** 2));
+    const top = [], bot = [];
+    const xs = []; for (let x = xa; x < xb; x += 1.2) xs.push(x); xs.push(xb);
+    xs.forEach(x => {
+      const u = Math.min(x - xa, xb - x), e = edgeY(x);
+      let yt = e - thick(x), yb = e + LIP + hang(x);
+      const mid = e - thick(x) * .35;
+      yt = Math.min(yt + circ(RT, u), mid); yb = Math.max(yb - circ(RB, u), mid);
+      top.push([x - b, yt - b]); bot.push([x - b, yb - b]);
+    });
+    const line = pts => pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(2) + ' ' + p[1].toFixed(2)).join('');
+    const shape = line(top) + line(bot.slice().reverse()).replace(/^M/, 'L') + 'Z';
+
+    /* ---- оцветяване за обем ---- */
     const id = 'bsn' + (++uid);
-    const P = 6, up = T * 1.6 + P;
+    const minY = Math.min(...top.map(p => p[1])), maxY = Math.max(...bot.map(p => p[1]));
+    const P = 7, vx = xa - b - P, vy = minY - P, vw = xb - xa + 2 * P, vh = maxY - minY + 3 + 2 * P;
     const svg = btn._snow || document.createElementNS(NS, 'svg');
     svg.setAttribute('class', 'btn-snow');
     svg.setAttribute('aria-hidden', 'true');
     svg.setAttribute('focusable', 'false');
-    const vw = W + 2 * P, vh = up + 9 + P;
-    svg.setAttribute('viewBox', (-b - P) + ' ' + (-b - up) + ' ' + vw + ' ' + vh);
-    svg.style.cssText = 'left:' + (-b - P) + 'px;top:' + (-b - up) + 'px;width:' + vw + 'px;height:' + vh + 'px';
-    let crumbs = '';
-    if (W > 110 && !light) for (let i = 0, n = Math.floor(rand() * 3); i < n; i++) {
-      const cx = R + rand() * (W - 2 * R), r = .7 + rand() * .7, cy = 3.2 + rand() * 3.5;
-      crumbs += '<circle cx="' + (cx - b).toFixed(1) + '" cy="' + (cy + .7 - b).toFixed(1) + '" r="' + r.toFixed(2) + '" fill="#0d1622" opacity=".22"/>'
-              + '<circle cx="' + (cx - b).toFixed(1) + '" cy="' + (cy - b).toFixed(1) + '" r="' + r.toFixed(2) + '" fill="#f3f6fa"/>';
+    svg.setAttribute('viewBox', vx.toFixed(2) + ' ' + vy.toFixed(2) + ' ' + vw.toFixed(2) + ' ' + vh.toFixed(2));
+    svg.style.cssText = 'left:' + vx.toFixed(2) + 'px;top:' + vy.toFixed(2) + 'px;width:' + vw.toFixed(2) + 'px;height:' + vh.toFixed(2) + 'px';
+    /* мека синкава сянка отдясно на всяка преспа */
+    const driftShade = drifts.map(d => {
+      const cx = d.x + d.w * .55, cy = edgeY(d.x) - thick(d.x) * .45;
+      return '<ellipse cx="' + (cx - b).toFixed(1) + '" cy="' + (cy - b).toFixed(1) + '" rx="' + (d.w * .75).toFixed(1) + '" ry="' + (d.h * .75 + 1.5 * k).toFixed(1) + '" fill="#8aa3c8" opacity=".38"/>';
+    }).join('');
+    /* 2–3 четирилъчни искрици по горната част, проблясват на различни интервали */
+    let sparks = '';
+    const nSparks = light ? 1 : 2 + (rand() < .5 ? 1 : 0);
+    for (let i = 0; i < nSparks; i++) {
+      const x = xa + RT + rand() * Math.max(1, xb - xa - 2 * RT), y = edgeY(x) - thick(x) + r(1.2, 2.6) * k, s = r(2.2, 3.6) * (light ? .7 : 1), q = s * .2;
+      sparks += '<path class="bs-spark" style="animation-delay:' + (-rand() * 4.6).toFixed(2) + 's;animation-duration:' + r(4.1, 5.1).toFixed(2) + 's" d="M' + (x - b).toFixed(2) + ' ' + (y - b - s).toFixed(2)
+        + 'l' + q.toFixed(2) + ' ' + (s - q).toFixed(2) + 'l' + (s - q).toFixed(2) + ' ' + q.toFixed(2) + 'l' + (q - s).toFixed(2) + ' ' + q.toFixed(2)
+        + 'l' + (-q).toFixed(2) + ' ' + (s - q).toFixed(2) + 'l' + (-q).toFixed(2) + ' ' + (q - s).toFixed(2) + 'l' + (q - s).toFixed(2) + ' ' + (-q).toFixed(2)
+        + 'l' + (s - q).toFixed(2) + ' ' + (-q).toFixed(2) + 'Z" fill="#fff"/>';
     }
     svg.innerHTML =
       '<defs>'
-      + '<clipPath id="' + id + 'c"><rect x="' + (-b) + '" y="' + (-b) + '" width="' + W + '" height="' + H + '" rx="' + R + '"/></clipPath>'
-      + '<linearGradient id="' + id + 'g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".5" stop-color="#f6f9fc"/><stop offset=".8" stop-color="#e1e9f1"/><stop offset="1" stop-color="#c2cedb"/></linearGradient>'
-      + '<filter id="' + id + 's" x="-10%" y="-50%" width="120%" height="200%"><feGaussianBlur stdDeviation="1.3"/></filter>'
-      + '<filter id="' + id + 't" x="0" y="0" width="100%" height="100%">'
-      +   '<feGaussianBlur in="SourceGraphic" stdDeviation=".3" result="soft"/>'
-      +   '<feTurbulence type="fractalNoise" baseFrequency="1.15" numOctaves="2" seed="' + Math.floor(rand() * 99) + '" result="n"/>'
-      +   '<feColorMatrix in="n" type="matrix" values="0 0 0 0 .5  0 0 0 0 .6  0 0 0 0 .72  0 0 0 3.2 -2.05" result="grain"/>'
-      +   '<feComposite in="grain" in2="soft" operator="in" result="g2"/>'
-      +   '<feMerge><feMergeNode in="soft"/><feMergeNode in="g2"/></feMerge>'
-      + '</filter>'
+      + '<clipPath id="' + id + 'b"><rect x="' + (-b) + '" y="' + (-b) + '" width="' + W + '" height="' + H + '" rx="' + R + '"/></clipPath>'
+      + '<clipPath id="' + id + 'c"><path d="' + shape + '"/></clipPath>'
+      + '<linearGradient id="' + id + 'g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".38" stop-color="#fbfdff"/><stop offset=".74" stop-color="#e3ecf8"/><stop offset="1" stop-color="#b4c6e0"/></linearGradient>'
+      + '<filter id="' + id + 'f" x="-5%" y="-30%" width="110%" height="160%"><feGaussianBlur stdDeviation=".4"/></filter>'
+      + '<filter id="' + id + 'l" x="-10%" y="-60%" width="120%" height="220%"><feGaussianBlur stdDeviation="1.5"/></filter>'
+      + '<filter id="' + id + 'e" x="-20%" y="-100%" width="140%" height="300%"><feGaussianBlur stdDeviation="2.2"/></filter>'
+      + '<filter id="' + id + 's" x="-10%" y="-60%" width="120%" height="260%"><feGaussianBlur stdDeviation="1.8"/></filter>'
+      + '<filter id="' + id + 'n" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="2" seed="' + Math.floor(rand() * 99) + '"/>'
+      +   '<feColorMatrix type="matrix" values="0 0 0 0 .42  0 0 0 0 .52  0 0 0 0 .68  0 0 0 1.6 -.55"/></filter>'
       + '</defs>'
-      + '<g clip-path="url(#' + id + 'c)"><path d="' + shape + '" fill="#0b1420" opacity=".34" filter="url(#' + id + 's)" transform="translate(0 1.8)"/></g>'
-      + crumbs
-      + '<path d="' + shape + '" fill="url(#' + id + 'g)" filter="url(#' + id + 't)"/>';
+      /* сянката върху бутона: тъмно размазано копие, 3px надолу */
+      + '<g clip-path="url(#' + id + 'b)"><path d="' + shape + '" fill="#0b1420" opacity=".5" filter="url(#' + id + 's)" transform="translate(0 3)"/></g>'
+      /* основата */
+      + '<path d="' + shape + '" fill="url(#' + id + 'g)" filter="url(#' + id + 'f)"/>'
+      /* обем — само вътре във формата */
+      + '<g clip-path="url(#' + id + 'c)">'
+      +   driftShade.replace(/<ellipse /g, '<ellipse filter="url(#' + id + 'e)" ')
+      +   '<path d="' + line(bot) + '" fill="none" stroke="#6f8cba" stroke-width="5.5" opacity=".7" filter="url(#' + id + 'l)"/>'
+      +   '<path d="' + line(top) + '" fill="none" stroke="#fff" stroke-width="5" filter="url(#' + id + 'l)"/>'
+      +   '<rect x="' + vx.toFixed(2) + '" y="' + vy.toFixed(2) + '" width="' + vw.toFixed(2) + '" height="' + vh.toFixed(2) + '" filter="url(#' + id + 'n)" opacity=".2"/>'
+      + '</g>'
+      + sparks;
     if (!btn._snow) { btn._snow = svg; btn.classList.add('btn--snow'); btn.appendChild(svg); }
   }
 
