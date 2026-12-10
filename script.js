@@ -177,6 +177,14 @@ if (burger && navLinks) {
   document.addEventListener('keydown', e => { if (e.key === 'Escape') setMenu(false); });
 }
 
+/* логото води в самото начало. Началният екран е „залепен“ (position:sticky), затова връзката #hero
+   не мести нищо — браузърът смята, че той вече е на екрана. Затова страницата се връща горе изрично. */
+document.querySelectorAll('a.brand[href="#hero"]').forEach(a => a.addEventListener('click', e => {
+  e.preventDefault();
+  window.scrollTo({ top: 0, behavior: root.classList.contains('fx') ? 'smooth' : 'auto' });
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+}));
+
 /* ---------- REVEAL ON SCROLL ---------- */
 const io = new IntersectionObserver(entries => {
   entries.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
