@@ -374,9 +374,10 @@
         <td>${esc(o.customer_name)}<small><span class="mono">${esc(o.code)}</span> · ${esc(fmtShort(o.created_at))}</small></td>
         <td class="num">${money(o.total)}</td><td class="num">${badge(ORDER_ST, o.status)}${shipMini(o)}</td></tr>`).join('') + '</tbody></table></div>';
     }
+    const idx = revIndex();
     return `<div class="tablewrap"><table><thead><tr><th>Номер</th><th>Дата</th><th>Клиент</th><th>Продукти</th><th class="num">Сума</th><th>Статус</th></tr></thead><tbody>` +
       rows.map(o => `<tr class="rowlink" data-order="${esc(o.id)}" tabindex="0"><td class="mono">${esc(o.code)}</td><td>${esc(fmtDT(o.created_at))}</td>
-        <td>${esc(o.customer_name)}<small>${esc(o.phone)}</small>${mailMarks(o)}</td>
+        <td>${esc(o.customer_name)}<small>${esc(o.phone)}</small>${mailMarks(o, idx)}</td>
         <td>${(o.items || []).map(i => esc(i.name) + ' × ' + esc(i.qty)).join('<br>')}<small>${esc(deliveryText(o))}</small></td>
         <td class="num">${money(o.total)}${o.discount_code ? `<small class="disc-mini" title="код ${esc(o.discount_code)}">−${esc(o.discount_percent)}% код</small>` : ''}</td><td>${badge(ORDER_ST, o.status)}${shipMini(o)}</td></tr>`).join('') + '</tbody></table></div>';
   }
@@ -395,9 +396,34 @@
     return out;
   }
   const sentText = o => sentList(o).map(x => esc(x.text) + ' — ' + esc(fmtDT(x.at))).join('<br>') || '<span class="note">Още нищо</span>';
-  function mailMarks(o) {
-    const m = sentList(o);
-    return m.length ? '<span class="mailmarks">' + m.map(x => `<span class="mailmark${x.cls}" title="${esc(x.text + ' — ' + fmtDT(x.at))}">${x.label}</span>`).join('') + '</span>' : '';
+  /* отзивите на клиента: по поръчката, към която е вързан отзивът, и по телефона (същият клиент от друга своя поръчка) */
+  const phoneKey = p => String(p || '').replace(/\D/g, '').slice(-9);
+  function revIndex() {
+    const byOrder = {}, phones = {};
+    S.reviews.forEach(r => {
+      if (!r.order_id) return;
+      (byOrder[r.order_id] || (byOrder[r.order_id] = [])).push(r);
+      const o = S.orders.find(x => x.id === r.order_id), k = o && phoneKey(o.phone);
+      if (k) (phones[k] || (phones[k] = new Set())).add(o.id);
+    });
+    return { byOrder, phones };
+  }
+  /* други поръчки на същия клиент, от които има отзив */
+  const otherRevOrders = (o, idx) => { const k = phoneKey(o.phone), set = k && idx.phones[k]; return set ? [...set].filter(id => id !== o.id) : []; };
+  const revWord = n => n === 1 ? 'отзив' : 'отзива';
+  function revMarks(o, idx) {
+    const own = idx.byOrder[o.id] || [];
+    if (own.length) {
+      const tip = own.map(r => starsTxt(r.rating) + ' ' + productName(r.product_id) + ' (' + REV_ST[r.status][0].toLowerCase() + ')').join('\n');
+      const pend = own.some(r => r.status === 'pending');
+      return `<span class="mailmark mailmark--got${pend ? ' mailmark--gotnew' : ''}" title="${esc('Клиентът е оставил ' + revWord(own.length) + ' за тази поръчка:\n' + tip)}">★ ${own.length === 1 ? 'Отзив ' + esc(own[0].rating) + '/5' : own.length + ' отзива'}${pend ? ' · чака' : ''}</span>`;
+    }
+    const other = otherRevOrders(o, idx);
+    return other.length ? `<span class="mailmark mailmark--got2" title="Този клиент (същият телефон) е оставил отзив от друга своя поръчка">☆ Има отзив (друга поръчка)</span>` : '';
+  }
+  function mailMarks(o, idx) {
+    const m = sentList(o).map(x => `<span class="mailmark${x.cls}" title="${esc(x.text + ' — ' + fmtDT(x.at))}">${x.label}</span>`).join('') + (idx ? revMarks(o, idx) : '');
+    return m ? '<span class="mailmarks">' + m + '</span>' : '';
   }
   /* отбелязва в поръчката, че съобщението за отзив е копирано / отворено в Viber или SMS */
   function markShared(id, via, msg) {
@@ -652,13 +678,14 @@
   }
 
   function viewOrderList() {
-    const counts = { all: S.orders.length };
-    S.orders.forEach(o => { counts[o.status] = (counts[o.status] || 0) + 1; });
+    const idx = revIndex();
+    const counts = { all: S.orders.length, reviewed: 0 };
+    S.orders.forEach(o => { counts[o.status] = (counts[o.status] || 0) + 1; if (idx.byOrder[o.id]) counts.reviewed++; });
     const q = S.orderSearch.trim().toLowerCase();
-    const rows = S.orders.filter(o => (S.orderFilter === 'all' || o.status === S.orderFilter) &&
+    const rows = S.orders.filter(o => (S.orderFilter === 'all' || o.status === S.orderFilter || (S.orderFilter === 'reviewed' && idx.byOrder[o.id])) &&
       (!q || [o.code, o.customer_name, o.phone, o.email, o.address, o.city, o.office_name].join(' ').toLowerCase().includes(q)));
     return `<div class="card"><div class="bar" style="margin-bottom:1rem">
-        <div class="chips">${[['all', 'Всички']].concat(Object.keys(ORDER_ST).map(k => [k, ORDER_ST[k][0]])).map(c =>
+        <div class="chips">${[['all', 'Всички']].concat(Object.keys(ORDER_ST).map(k => [k, ORDER_ST[k][0]]), [['reviewed', '★ С отзив']]).map(c =>
           `<button class="chip${S.orderFilter === c[0] ? ' active' : ''}" data-ofilter="${c[0]}">${esc(c[1])}<b>${num(counts[c[0]] || 0)}</b></button>`).join('')}</div>
         <input class="search" id="orderSearch" type="search" placeholder="Търси по име, телефон, номер…" value="${esc(S.orderSearch)}" aria-label="Търсене в поръчките" />
         <button class="btn btn--ghost btn--sm" data-csv>Свали в Excel (CSV)</button>
@@ -1374,6 +1401,15 @@
       <a class="btn btn--ghost btn--sm" href="https://wa.me/${esc(intl(phone).replace('+', ''))}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
       ${email ? `<a class="btn btn--ghost btn--sm" href="mailto:${esc(email)}">Имейл</a>` : ''}</div>`;
 
+  /* в поръчката: какви отзиви е оставил клиентът */
+  function orderRevs(o) {
+    const idx = revIndex(), own = idx.byOrder[o.id] || [], other = otherRevOrders(o, idx).map(id => S.orders.find(x => x.id === id)).filter(Boolean);
+    if (!own.length && !other.length) return '';
+    return `<div class="field orevs">${own.length ? '★ Клиентът е оставил ' + revWord(own.length) : '☆ Клиентът е оставил отзив от друга своя поръчка'}
+      ${own.length ? '<ul class="orev">' + own.map(r => `<li><span class="rev__stars" aria-label="${esc(r.rating)} от 5">${starsTxt(r.rating)}</span> <b>${esc(productName(r.product_id))}</b> ${badge(REV_ST, r.status)}<span class="note">${esc(fmtDT(r.created_at))}</span>${r.body ? `<small>„${esc(r.body.length > 160 ? r.body.slice(0, 160) + '…' : r.body)}“</small>` : ''}</li>`).join('') + '</ul>' : ''}
+      ${other.length ? `<p class="note">${own.length ? 'Има отзив и от ' : 'От '}${other.map(x => `<button class="linkbtn" data-order="${esc(x.id)}">поръчка ${esc(x.code)}</button>`).join(', ')}</p>` : ''}
+      ${own.length ? '<div class="actions"><button class="btn btn--ghost btn--sm" data-go="reviews" data-rvall>Към отзивите</button></div>' : ''}</div>`;
+  }
   function orderDrawer(id) {
     const o = S.orders.find(x => x.id === id); if (!o) return;
     if (!S.lb || S.lb.orderId !== o.id) lbInit(o); else lbRead();
@@ -1394,6 +1430,7 @@
         ${o.delivery_price ? `<li><span>Доставка</span><b>${money(o.delivery_price)}</b></li>` : ''}
         <li><span>Общо</span><b class="sum">${money((+o.total || 0) + (+o.delivery_price || 0))}</b></li></ul>
       <section class="ships" id="shipSec">${shipSection(o)}</section>
+      ${orderRevs(o)}
       ${o.status !== 'cancelled' ? `<div class="field">Отзив от клиента<div class="actions"><button class="btn btn--ghost btn--sm" data-rvlink="${esc(o.id)}">Линк за отзив</button></div></div><div id="rvLinks"></div>` : ''}
       <div class="field">Смени статуса<div class="actions">${Object.keys(ORDER_ST).map(k => `<button class="btn ${o.status === k ? 'btn--green' : 'btn--ghost'} btn--sm" data-ostatus="${k}" data-id="${esc(o.id)}">${esc(ORDER_ST[k][0])}</button>`).join('')}</div></div>
       <label class="field">Вътрешна бележка (вижда я само собственикът)<textarea id="oNote" maxlength="2000">${esc(o.admin_note || '')}</textarea></label>
@@ -2034,7 +2071,7 @@
     const t = e.target.closest('[data-view],[data-go],[data-range],[data-order],[data-sub],[data-close-drawer],[data-ofilter],[data-csv],[data-xlsx],[data-ics],[data-cal],[data-deliver],[data-ostatus],[data-onote],[data-odel],[data-sstatus],[data-ssave],[data-sdel],[data-msgread],[data-msgdel],[data-push],[data-install],[data-product],[data-pnew],[data-psave],[data-pdel],[data-plan],[data-plnew],[data-plsave],[data-pldel],[data-bnsave],[data-otab],[data-oper],[data-ocalled],[data-rvf],[data-rvsrc],[data-rvst],[data-rvreply],[data-rvdel],[data-rvlink],[data-rvcopy],[data-rvsent],[data-cf],[data-cgen],[data-ccopy],[data-ccopyall],[data-ctoggle],[data-cedit],[data-csave],[data-cdel],[data-cxlsx],[data-rvsetsave],[data-xmsave]');
     if (!t) return;
     const ds = t.dataset;
-    if (ds.view || ds.go) { if (ds.go) closeDrawer(); S.view = ds.view || ds.go; try { history.replaceState(null, '', '#' + S.view); } catch (err) {} render(); window.scrollTo(0, 0); }
+    if (ds.view || ds.go) { if (ds.go) closeDrawer(); if ('rvall' in ds) { S.revFilter = 'all'; S.revSrc = 'all'; } S.view = ds.view || ds.go; try { history.replaceState(null, '', '#' + S.view); } catch (err) {} render(); window.scrollTo(0, 0); }
     else if (ds.push) ({ on: pushOn, off: pushOff, test: pushTest })[ds.push]();
     else if ('install' in ds) { if (installEvt) { installEvt.prompt(); installEvt = null; } }
     else if (ds.range) { S.range = +ds.range; $$('#range button').forEach(b => b.classList.toggle('active', b === t)); loadAll(); }
