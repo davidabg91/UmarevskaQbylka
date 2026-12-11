@@ -185,6 +185,20 @@ document.querySelectorAll('a.brand[href="#hero"]').forEach(a => a.addEventListen
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
 }));
 
+/* Връщане „назад“ от друга страница (Chrome на телефон пази страницата замразена): бутонът, от който е тръгнато,
+   понякога остава без фон и надпис — рисува се само снегът върху него. Слагаме бутоните-връзки наново на мястото им,
+   за да ги нарисува браузърът отначало. */
+window.addEventListener('pageshow', e => {
+  if (!e.persisted) return;
+  document.querySelectorAll('a.btn').forEach(b => {
+    const p = b.parentNode; if (!p) return;
+    const next = b.nextSibling;
+    b.blur();
+    p.removeChild(b);
+    p.insertBefore(b, next);
+  });
+});
+
 /* ---------- REVEAL ON SCROLL ---------- */
 const io = new IntersectionObserver(entries => {
   entries.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
