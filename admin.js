@@ -332,7 +332,7 @@
     const mrr = active.reduce((a, s) => a + (+s.price || 0), 0);
     const newOrders = S.orders.filter(o => o.status === 'new').length;
     const rem = reminders();
-    return appCard() + officeWaitCard(officeWaits(), true) + (rem.length ? remindCard(rem) : '') +
+    return appCard() + giftDueCard(giftDue()) + officeWaitCard(officeWaits(), true) + (rem.length ? remindCard(rem) : '') +
       `<div class="tiles">
         <div class="tile${newOrders ? ' tile--accent' : ''}"><span class="tile__label">Нови поръчки</span><span class="tile__value">${num(newOrders)}</span><span class="tile__sub">чакат потвърждение</span></div>
         <div class="tile"><span class="tile__label">Поръчки</span><span class="tile__value">${num(ordersIn.length)}</span><span class="tile__sub">${rangeLabel()}</span></div>
@@ -367,7 +367,7 @@
     return hbars(rows);
   }
 
-  function ordersTable(rows, compact) {
+  function ordersTable(rows, compact, gift) {
     if (!rows.length) return '<div class="empty">Няма поръчки.</div>';
     if (compact) {
       return '<div class="tablewrap"><table><tbody>' + rows.map(o => `<tr class="rowlink" data-order="${esc(o.id)}" tabindex="0">
@@ -375,10 +375,10 @@
         <td class="num">${money(o.total)}</td><td class="num">${badge(ORDER_ST, o.status)}${shipMini(o)}</td></tr>`).join('') + '</tbody></table></div>';
     }
     const idx = revIndex(), ci = custIndex();
-    return `<div class="tablewrap"><table><thead><tr><th>Номер</th><th>Дата</th><th>Клиент</th><th>Продукти</th><th class="num">Сума</th><th>Статус</th></tr></thead><tbody>` +
+    return `<div class="tablewrap"><table><thead><tr><th>Номер</th><th>Дата</th><th>Клиент</th><th>Продукти</th>${gift ? '<th>Изпращане</th>' : ''}<th class="num">Сума</th><th>Статус</th></tr></thead><tbody>` +
       rows.map(o => `<tr class="rowlink" data-order="${esc(o.id)}" tabindex="0"><td class="mono">${esc(o.code)}</td><td>${esc(fmtDT(o.created_at))}</td>
         <td>${esc(o.customer_name)}<small>${esc(o.phone)}</small>${mailMarks(o, idx, ci)}</td>
-        <td>${(o.items || []).map(i => esc(i.name) + ' × ' + esc(i.qty)).join('<br>')}<small>${esc(deliveryText(o))}</small></td>
+        <td>${(o.items || []).map(i => esc(i.name) + ' × ' + esc(i.qty)).join('<br>')}<small>${esc(deliveryText(o))}</small></td>${gift ? `<td>${giftShipBadge(o)}</td>` : ''}
         <td class="num">${money(o.total)}${o.discount_code ? `<small class="disc-mini" title="код ${esc(o.discount_code)}">−${esc(o.discount_percent)}% код</small>` : ''}</td><td>${badge(ORDER_ST, o.status)}${shipMini(o)}</td></tr>`).join('') + '</tbody></table></div>';
   }
   /* какво е пратено на клиента: имейл с потвърждение, имейл с покана за отзив,
@@ -464,6 +464,29 @@
   const giftQty = o => (o.items || []).reduce((a, i) => a + (isGiftItem(i) ? (+i.qty || 0) : 0), 0);
   const isGiftOrder = o => giftQty(o) > 0;
   const giftWaiting = o => isGiftOrder(o) && (o.status === 'new' || o.status === 'confirmed');
+  /* уговорената с клиента дата за изпращане (orders.ship_date); shipIn: дни до нея — 0 днес, 1 утре, под 0 закъсняла */
+  const shipDay = o => (o.ship_date ? parseDay(String(o.ship_date).slice(0, 10)) : null);
+  const shipIn = o => { const d = shipDay(o); return d ? Math.round((d.getTime() - today0().getTime()) / 864e5) : null; };
+  const fmtShipDay = d => d.toLocaleDateString('bg-BG', { weekday: 'short', day: 'numeric', month: 'long' });
+  function giftShipBadge(o) {
+    const d = shipDay(o), n = shipIn(o);
+    if (!d) return giftWaiting(o) ? '<span class="badge badge--off">Без дата</span>' : '<span class="note">—</span>';
+    if (!giftWaiting(o)) return `<span class="note">${esc(fmtDay(d))}</span>`;
+    if (n < 0) return `<span class="badge badge--new">Закъснява · ${esc(fmtDay(d))}</span>`;
+    if (n === 0) return '<span class="badge badge--warn">Днес</span>';
+    if (n === 1) return '<span class="badge badge--warn">Утре</span>';
+    return `<span class="badge badge--info">${esc(fmtShipDay(d))}</span>`;
+  }
+  /* чакащи кутии с дата до утре включително — за тях панелът напомня */
+  const giftDue = () => S.orders.filter(o => giftWaiting(o) && o.ship_date && shipIn(o) <= 1).sort((a, b) => (a.ship_date < b.ship_date ? -1 : a.ship_date > b.ship_date ? 1 : 0));
+  function giftDueCard(due) {
+    if (!due.length) return '';
+    return `<div class="card remind"><div class="card__head"><h2>Напомняне: коледни кутии за изпращане</h2><button class="linkbtn" data-go="orders" data-gifttab>Към кутиите</button></div>
+      <ul class="remind__list">${due.slice(0, 12).map(o => `<li class="remind__item"><span class="remind__date">${giftShipBadge(o)}</span>
+        <span class="remind__who"><b>${esc(o.customer_name)} — ${num(giftQty(o))} ${giftQty(o) === 1 ? 'кутия' : 'кутии'}</b><span>${esc(deliveryText(o))} · ${esc(o.phone)} · <span class="mono">${esc(o.code)}</span></span></span>
+        <button class="btn btn--ghost btn--sm" data-order="${esc(o.id)}">Отвори</button></li>`).join('')}</ul>
+      ${due.length > 12 ? `<p class="note">и още ${num(due.length - 12)}</p>` : ''}</div>`;
+  }
   const orderTabs = () => { const wait = S.orders.filter(giftWaiting).length;
     return `<div class="otabs" role="tablist">${[['list', 'Списък'], ['gift', '🎁 Коледни кутии'], ['stats', 'Статистика']].map(t =>
     `<button role="tab" aria-selected="${S.orderTab === t[0]}" class="${S.orderTab === t[0] ? 'active' : ''}" data-otab="${t[0]}">${t[1]}${t[0] === 'gift' && wait ? `<b class="otabs__n">${num(wait)}</b>` : ''}</button>`).join('')}</div>`; };
@@ -711,12 +734,14 @@
     const live = base.filter(o => o.status !== 'cancelled'), wait = base.filter(giftWaiting);
     const boxes = list => list.reduce((a, o) => a + giftQty(o), 0);
     const mixed = wait.filter(o => (o.items || []).some(i => !isGiftItem(i))).length;
-    const head = !gift ? '' : `<div class="tiles" style="margin-bottom:1rem">
-        <div class="tile"><span class="tile__label">Чакат изпращане</span><span class="tile__value">${num(wait.length)}</span><span class="tile__sub">${num(boxes(wait))} кутии за приготвяне</span></div>
+    const due = gift ? giftDue() : [], noDate = wait.filter(o => !o.ship_date).length;
+    const head = !gift ? '' : giftDueCard(due) + `<div class="tiles" style="margin-bottom:1rem">
+        <div class="tile${due.length ? ' tile--accent' : ''}"><span class="tile__label">За днес и утре</span><span class="tile__value">${num(due.length)}</span><span class="tile__sub">${num(boxes(due))} кутии${due.some(o => shipIn(o) < 0) ? ' · има закъснели' : ''}</span></div>
+        <div class="tile"><span class="tile__label">Чакат изпращане</span><span class="tile__value">${num(wait.length)}</span><span class="tile__sub">${num(boxes(wait))} кутии${noDate ? ' · ' + num(noDate) + ' без дата' : ''}</span></div>
         <div class="tile"><span class="tile__label">Всички поръчки с кутии</span><span class="tile__value">${num(live.length)}</span><span class="tile__sub">${num(boxes(live))} кутии · без отказаните</span></div>
         <div class="tile"><span class="tile__label">Оборот</span><span class="tile__value">${money(live.reduce((a, o) => a + (+o.total || 0), 0))}</span><span class="tile__sub">без отказаните</span></div>
       </div>
-      <p class="note" style="margin-bottom:1rem">Тук са само поръчките с коледна подаръчна кутия — те не се показват в „Списък“, за да не се изпратят заедно с другите.${mixed ? ` <b>${num(mixed)} от чакащите имат и други продукти</b> в същата поръчка.` : ''}</p>`;
+      <p class="note" style="margin-bottom:1rem">Тук са само поръчките с коледна подаръчна кутия — те не се показват в „Списък“, за да не се изпратят заедно с другите. Отворете поръчка и въведете датата, за която сте се разбрали с клиента: панелът ще напомни тук и с известие на телефона предния ден и в деня на изпращане.${mixed ? ` <b>${num(mixed)} от чакащите имат и други продукти</b> в същата поръчка.` : ''}</p>`;
     const rows = base.filter(o => (S.orderFilter === 'all' || o.status === S.orderFilter || (S.orderFilter === 'reviewed' && idx.byOrder[o.id])) &&
       (!q || [o.code, o.customer_name, o.phone, o.email, o.address, o.city, o.office_name].join(' ').toLowerCase().includes(q)));
     return head + `<div class="card"><div class="bar" style="margin-bottom:1rem">
@@ -724,7 +749,12 @@
           `<button class="chip${S.orderFilter === c[0] ? ' active' : ''}" data-ofilter="${c[0]}">${esc(c[1])}<b>${num(counts[c[0]] || 0)}</b></button>`).join('')}</div>
         <input class="search" id="orderSearch" type="search" placeholder="Търси по име, телефон, номер…" value="${esc(S.orderSearch)}" aria-label="Търсене в поръчките" />
         <button class="btn btn--ghost btn--sm" data-csv="${gift ? 'gift' : 'list'}">Свали в Excel (CSV)</button>
-      </div>${ordersTable(rows)}</div>`;
+      </div>${ordersTable(gift ? giftSort(rows) : rows, false, gift)}</div>`;
+  }
+  /* кутиите: първо чакащите по дата на изпращане (без дата — след тях), после останалите както са */
+  function giftSort(rows) {
+    const key = o => (giftWaiting(o) ? (o.ship_date ? '0' + String(o.ship_date).slice(0, 10) : '1') : '2');
+    return rows.map((o, i) => [key(o), i, o]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1])).map(x => x[2]);
   }
 
   function viewSubs() {
@@ -1458,6 +1488,11 @@
     if (!S.lb || S.lb.orderId !== o.id) lbInit(o); else lbRead();
     openDrawer(`<div class="drawer__head"><div><h2>Поръчка ${esc(o.code)}</h2><span class="note">${esc(fmtDT(o.created_at))}</span></div><button class="drawer__close" data-close-drawer aria-label="Затвори">✕</button></div>
       <div>${badge(ORDER_ST, o.status)}</div>
+      ${isGiftOrder(o) ? `<div class="field shipdate">🎁 Дата за изпращане, уговорена с клиента ${o.ship_date ? giftShipBadge(o) : ''}
+        <div class="actions"><input type="date" id="oShip" value="${esc(o.ship_date ? String(o.ship_date).slice(0, 10) : '')}" aria-label="Дата за изпращане" />
+          <button class="btn btn--primary btn--sm" data-oship="${esc(o.id)}">Запази датата</button>
+          ${o.ship_date ? `<button class="btn btn--ghost btn--sm" data-oship="${esc(o.id)}" data-clear="1">Махни</button>` : ''}</div>
+        <p class="note">Напомняне идва в панела и като известие на телефона — предния ден и в деня на изпращане, докато поръчката не стане „Изпратена“.</p></div>` : ''}
       <dl class="kv"><dt>Клиент</dt><dd>${esc(o.customer_name)}</dd>${custHistory(o)}<dt>Телефон</dt><dd>${esc(o.phone)}</dd>${o.email ? `<dt>Имейл</dt><dd>${esc(o.email)}</dd>` : ''}
         <dt>Получаване</dt><dd>${esc(deliveryText(o))}</dd>
         ${o.delivery === 'office' ? `<dt>Офис</dt><dd>${esc(o.office_name || '—')}${o.office_code ? ' <span class="note">(код ' + esc(o.office_code) + ')</span>' : ''}</dd>` : ''}
@@ -2074,7 +2109,7 @@
   function patchLocal(list, id, patch) { const r = list.find(x => x.id === id); if (r) Object.assign(r, patch); }
   function csv(which) {
     const list = which === 'gift' ? S.orders.filter(isGiftOrder) : which === 'list' ? S.orders.filter(o => !isGiftOrder(o)) : S.orders;
-    const head = ['Номер', 'Дата', 'Статус', 'Клиент', 'Телефон', 'Имейл', 'Получаване', 'Адрес / офис / обект', 'Тегло (кг)', 'Продукти', 'Стоки (€)', 'Код за отстъпка', 'Отстъпка (€)', 'Доставка (€)', 'Товарителница', 'Бележка'];
+    const head = ['Номер', 'Дата', 'Статус', 'Клиент', 'Телефон', 'Имейл', 'Получаване', 'Адрес / офис / обект', 'Тегло (кг)', 'Продукти', 'Стоки (€)', 'Код за отстъпка', 'Отстъпка (€)', 'Доставка (€)', 'Товарителница', 'Бележка'].concat(which === 'gift' ? ['Дата за изпращане'] : []);
     const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
     const lines = [head.map(q).join(';')].concat(list.map(o => [o.code, fmtDT(o.created_at), (ORDER_ST[o.status] || [o.status])[0], o.customer_name, o.phone, o.email,
       deliveryText(o), o.delivery === 'pickup' ? o.pickup_place : o.delivery === 'office' ? o.office_name : [o.city, o.address].filter(Boolean).join(', '),
@@ -2082,7 +2117,7 @@
       (o.items || []).map(i => i.name + ' ' + (i.meta || '') + ' x' + i.qty).join(' | '), String(o.total).replace('.', ','),
       o.discount_code ? o.discount_code + ' (−' + o.discount_percent + '%)' : '', o.discount_amount == null ? '' : String(o.discount_amount).replace('.', ','),
       o.delivery_price == null ? '' : String(o.delivery_price).replace('.', ','),
-      S.shipments.filter(x => x.order_id === o.id && !x.cancelled_at).map(x => (COURIER[x.courier] || x.courier) + ' ' + x.number).join(', '), o.note].map(q).join(';')));
+      S.shipments.filter(x => x.order_id === o.id && !x.cancelled_at).map(x => (COURIER[x.courier] || x.courier) + ' ' + x.number).join(', '), o.note].concat(which === 'gift' ? [o.ship_date ? String(o.ship_date).slice(0, 10) : ''] : []).map(q).join(';')));
     download((which === 'gift' ? 'koledni-kutii-' : 'porachki-') + dayKey(new Date()) + '.csv', '﻿' + lines.join('\r\n'), 'text/csv;charset=utf-8');
   }
   function ics() {
@@ -2112,10 +2147,10 @@
   function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
 
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-view],[data-go],[data-range],[data-order],[data-sub],[data-close-drawer],[data-ofilter],[data-csv],[data-xlsx],[data-ics],[data-cal],[data-deliver],[data-ostatus],[data-onote],[data-odel],[data-sstatus],[data-ssave],[data-sdel],[data-msgread],[data-msgdel],[data-push],[data-install],[data-product],[data-pnew],[data-psave],[data-pdel],[data-plan],[data-plnew],[data-plsave],[data-pldel],[data-bnsave],[data-otab],[data-oper],[data-ocalled],[data-rvf],[data-rvsrc],[data-rvst],[data-rvreply],[data-rvdel],[data-rvlink],[data-rvcopy],[data-rvsent],[data-cf],[data-cgen],[data-ccopy],[data-ccopyall],[data-ctoggle],[data-cedit],[data-csave],[data-cdel],[data-cxlsx],[data-rvsetsave],[data-xmsave]');
+    const t = e.target.closest('[data-view],[data-go],[data-range],[data-order],[data-sub],[data-close-drawer],[data-ofilter],[data-csv],[data-xlsx],[data-ics],[data-cal],[data-deliver],[data-ostatus],[data-onote],[data-oship],[data-odel],[data-sstatus],[data-ssave],[data-sdel],[data-msgread],[data-msgdel],[data-push],[data-install],[data-product],[data-pnew],[data-psave],[data-pdel],[data-plan],[data-plnew],[data-plsave],[data-pldel],[data-bnsave],[data-otab],[data-oper],[data-ocalled],[data-rvf],[data-rvsrc],[data-rvst],[data-rvreply],[data-rvdel],[data-rvlink],[data-rvcopy],[data-rvsent],[data-cf],[data-cgen],[data-ccopy],[data-ccopyall],[data-ctoggle],[data-cedit],[data-csave],[data-cdel],[data-cxlsx],[data-rvsetsave],[data-xmsave]');
     if (!t) return;
     const ds = t.dataset;
-    if (ds.view || ds.go) { if (ds.go) closeDrawer(); if ('rvall' in ds) { S.revFilter = 'all'; S.revSrc = 'all'; } S.view = ds.view || ds.go; try { history.replaceState(null, '', '#' + S.view); } catch (err) {} render(); window.scrollTo(0, 0); }
+    if (ds.view || ds.go) { if (ds.go) closeDrawer(); if ('rvall' in ds) { S.revFilter = 'all'; S.revSrc = 'all'; } if ('gifttab' in ds) S.orderTab = 'gift'; S.view = ds.view || ds.go; try { history.replaceState(null, '', '#' + S.view); } catch (err) {} render(); window.scrollTo(0, 0); }
     else if (ds.push) ({ on: pushOn, off: pushOff, test: pushTest })[ds.push]();
     else if ('install' in ds) { if (installEvt) { installEvt.prompt(); installEvt = null; } }
     else if (ds.range) { S.range = +ds.range; $$('#range button').forEach(b => b.classList.toggle('active', b === t)); loadAll(); }
@@ -2141,6 +2176,12 @@
     else if ('ics' in ds) ics();
     else if (ds.cal) { S.calMonth = new Date(S.calMonth.getFullYear(), S.calMonth.getMonth() + (+ds.cal), 1); render(); }
     else if (ds.ostatus) guard(D.update('orders', ds.id, { status: ds.ostatus })).then(() => { patchLocal(S.orders, ds.id, { status: ds.ostatus }); render(); orderDrawer(ds.id); toast('Статусът е сменен'); });
+    else if (ds.oship) {
+      const v = ds.clear ? '' : $('#oShip').value;
+      if (!ds.clear && !v) { toast('Изберете дата'); return; }
+      const patch = { ship_date: v || null, ship_reminded_on: null };
+      guard(D.update('orders', ds.oship, patch)).then(() => { patchLocal(S.orders, ds.oship, patch); render(); orderDrawer(ds.oship); toast(v ? 'Датата е запазена — ще напомня предния ден' : 'Датата е махната'); });
+    }
     else if (ds.onote) { const v = $('#oNote').value; guard(D.update('orders', ds.onote, { admin_note: v })).then(() => { patchLocal(S.orders, ds.onote, { admin_note: v }); toast('Бележката е запазена'); }); }
     else if (ds.odel) { if (confirm('Да изтрия ли тази поръчка завинаги? Това не може да се върне.')) guard(D.remove('orders', ds.odel)).then(() => { S.orders = S.orders.filter(o => o.id !== ds.odel); closeDrawer(); render(); toast('Поръчката е изтрита'); }); }
     else if (ds.sstatus) guard(D.update('subscriptions', ds.id, { status: ds.sstatus })).then(() => { patchLocal(S.subs, ds.id, { status: ds.sstatus }); render(); subDrawer(ds.id); toast('Статусът е сменен'); });
@@ -2237,7 +2278,7 @@
     $$('#nav button').forEach(b => b.classList.toggle('active', b.dataset.view === S.view));
     const navEl = document.getElementById('nav'), act = navEl && navEl.querySelector('button.active');      /* на телефон: избраният таб да се вижда в лентата */
     if (act && navEl.scrollWidth > navEl.clientWidth) navEl.scrollTo({ left: Math.max(0, act.offsetLeft - navEl.offsetLeft - 44), behavior: 'smooth' });
-    const badges = { orders: S.orders.filter(o => o.status === 'new').length, subs: S.subs.filter(s => s.status === 'new').length,
+    const badges = { orders: S.orders.filter(o => o.status === 'new').length + giftDue().filter(o => o.status !== 'new').length, subs: S.subs.filter(s => s.status === 'new').length,
                      messages: S.msgs.filter(m => m.status === 'new').length, reviews: S.reviews.filter(r => r.status === 'pending').length, calendar: reminders().filter(x => x.late || x.today).length,
                      ships: S.shipments.filter(s => s.final && !s.delivered_at && !s.cancelled_at && s.env !== 'demo').length + officeWaits().length };
     $$('[data-badge]').forEach(i => { const n = badges[i.dataset.badge] || 0; i.textContent = n; i.classList.toggle('on', n > 0); });

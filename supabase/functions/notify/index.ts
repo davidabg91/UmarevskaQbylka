@@ -6,6 +6,7 @@
 // Затова е безопасно адресът ѝ да е публичен — най-много да изпрати вече чакащите известия.
 //
 // ?test=1  — пробно известие; изисква вход на администратор.
+// ?due=1   — добавя напомнянията за поръчки с уговорена дата на изпращане (вика се по график).
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -131,6 +132,36 @@ async function claim(table: string, columns: string) {
   return (data ?? []) as Record<string, unknown>[];
 }
 
+// ---------------------------------------------------------------- напомняне за уговорена дата на изпращане
+// Собственикът въвежда в панела датата, за която се е разбрал с клиента (orders.ship_date).
+// Веднъж на ден за всяка чакаща поръчка с дата до утре включително излиза напомняне:
+// предния ден, в самия ден и докато закъснява. ship_reminded_on пази за кой ден вече е напомнено.
+const sofiaDay = (plus = 0) =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Sofia", year: "numeric", month: "2-digit", day: "2-digit" })
+    .format(new Date(Date.now() + plus * 86400000));
+const bgDay = (iso: string) => { const [, m, d] = iso.split("-"); return Number(d) + "." + m; };
+async function claimDue() {
+  const today = sofiaDay(), tomorrow = sofiaDay(1);
+  const { data: rows } = await sb.from("orders").select("id, ship_reminded_on")
+    .not("ship_date", "is", null).lte("ship_date", tomorrow).in("status", ["new", "confirmed"]).limit(200);
+  const ids = (rows ?? []).filter((r) => !r.ship_reminded_on || r.ship_reminded_on < today).map((r) => r.id);
+  if (!ids.length) return [];
+  const { data } = await sb.from("orders").update({ ship_reminded_on: today })
+    .in("id", ids).or("ship_reminded_on.is.null,ship_reminded_on.lt." + today)
+    .select("id, code, customer_name, ship_date");
+  const list = (data ?? []) as { id: string; code: string; customer_name: string; ship_date: string }[];
+  const groups: [string, typeof list][] = [
+    ["Закъсняват за изпращане", list.filter((o) => o.ship_date < today)],
+    ["Днес се изпращат", list.filter((o) => o.ship_date === today)],
+    ["Утре се изпращат", list.filter((o) => o.ship_date === tomorrow)],
+  ];
+  return groups.filter(([, g]) => g.length).map(([title, g], i) => ({
+    title: "🎁 " + title + ": " + g.length + (g.length === 1 ? " поръчка" : " поръчки"),
+    body: cut(g.map((o) => cut(o.customer_name, 28) + (o.ship_date < today ? " (" + bgDay(o.ship_date) + ")" : "")).join(", "), 150),
+    tag: "ship-" + today + "-" + i, url: "admin.html#orders",
+  }));
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
@@ -152,6 +183,8 @@ Deno.serve(async (req) => {
       return json({ ok: true, ...r });
     }
 
+    // ?due=1 — извиква се по график сутрин и привечер
+    const due = url.searchParams.get("due") ? await claimDue() : [];
     const [orders, subs, msgs, revs] = await Promise.all([
       claim("orders", "id, code, customer_name, total, delivery"),
       claim("subscriptions", "id, plan, customer_name, price"),
@@ -175,6 +208,7 @@ Deno.serve(async (req) => {
         title: "Нов отзив " + "★".repeat(Number(r.rating) || 0) + "☆".repeat(5 - (Number(r.rating) || 0)) + " — чака одобрение",
         body: cut(r.author, 40) + (r.body ? ": " + cut(r.body, 110) : ""), tag: "rev-" + r.id, url: "admin.html#reviews",
       })),
+      ...due,
     ];
     if (!messages.length) return json({ ok: true, new: 0 });
     const r = await broadcast(messages, vapid);

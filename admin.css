@@ -401,3 +401,8 @@ table.codes .linkbtn{font-size:.78rem;color:var(--green)}
 @keyframes navHintGlow{0%,100%{filter:drop-shadow(0 0 4px rgba(233,185,73,.5))}50%{filter:drop-shadow(0 0 12px rgba(255,214,110,1))}}
 @keyframes navHintNudge{0%,100%{transform:translateX(0)}50%{transform:translateX(4px)}}
 @media (prefers-reduced-motion:reduce){.nav-hint,.nav-hint span{animation:none}}
+/* уговорена дата за изпращане на коледна кутия */
+.shipdate{padding:.9rem 1rem;border-radius:14px;background:#f3f8f1;border:1px solid #cfe2c8}
+.shipdate .actions{align-items:center}
+.shipdate input[type="date"]{flex:1 1 9.5rem;min-width:0;max-width:13rem}
+.shipdate .note{text-transform:none;letter-spacing:0;font-weight:600}

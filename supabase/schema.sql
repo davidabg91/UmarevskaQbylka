@@ -722,3 +722,23 @@ create trigger um_order_discount_used after insert on public.orders for each row
 -- настройка по подразбиране за ваучера за отзив (собственикът я сменя от панела)
 insert into public.site_settings (key, value) values ('review_voucher', '{"enabled": true, "percent": 5}')
   on conflict (key) do nothing;
+
+-- ============================================================================
+--  Уговорена дата за изпращане (коледните кутии) и напомняне преди нея
+--  ship_date         — датата, която собственикът въвежда в панела
+--  ship_reminded_on  — за кой ден вече е пратено напомняне (попълва го функцията notify)
+-- ============================================================================
+alter table public.orders
+  add column if not exists ship_date date,
+  add column if not exists ship_reminded_on date;
+
+-- напомняне на телефона: 08:00 и 18:00 българско време през зимата (06:00 и 16:00 UTC)
+select cron.unschedule(jobid) from cron.job where jobname = 'ship-reminders';
+select cron.schedule('ship-reminders', '0 6,16 * * *', $job$
+  select net.http_post(
+    url := 'https://cjxmwgnxxxteoodtqjsp.supabase.co/functions/v1/notify?due=1',
+    body := '{}'::jsonb,
+    headers := '{"Content-Type":"application/json"}'::jsonb,
+    timeout_milliseconds := 20000
+  );
+$job$);
