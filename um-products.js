@@ -58,6 +58,9 @@
   /* снимка, която се показва цяла, без изрязване (напр. готова рекламна картичка с надпис): името на файла завършва на „-full“ */
   var WHOLE = /-full\.(?:jpe?g|png|webp)$/i;
   function whole(p) { return WHOLE.test(p.image_url || ''); }
+  /* продукти, чиято снимка се показва цяла само в собствената им страница (в магазина остава изрязана като другите) */
+  var WHOLE_PAGE = ['49e11d52-2c62-4b8e-a60b-c040ab48ca24'];
+  function wholePage(p) { return whole(p) || WHOLE_PAGE.indexOf(String(p.id)) >= 0; }
   /* продукти, които се продават само през собствената си страница (напр. коледната кутия от банера):
      не се показват в магазина и в „още продукти“ */
   var HIDDEN = ['1771b64c-ecb6-4f8e-80bd-c0f5f8c4a76d'];
@@ -120,7 +123,7 @@
     var extra = p.lead && p.description && clean(p.description) !== desc ? clean(p.description) : '';
     return '<nav class="product__crumbs" aria-label="Път до страницата"><a href="./">Начало</a><span aria-hidden="true">›</span><a href="./#shop">Магазин</a><span aria-hidden="true">›</span><span>' + esc(name) + '</span></nav>'
       + '<div class="product__grid" style="--c:' + color(p.color) + '">'
-      + '<div class="product__media' + (whole(p) ? ' product__media--full' : '') + '"><img src="' + esc(imgOf(p)) + '"' + fbAttr(p) + ' alt="' + esc(name) + ' — ' + BRAND + '" fetchpriority="high" />'
+      + '<div class="product__media' + (wholePage(p) ? ' product__media--full' : '') + '"><img src="' + esc(imgOf(p)) + '"' + fbAttr(p) + ' alt="' + esc(name) + ' — ' + BRAND + '" fetchpriority="high" />'
       + (p.note && !whole(p) ? '<span class="product__note" aria-hidden="true">' + esc(p.note) + '</span>' : '') + '</div>'
       + '<div class="product__info">'
       + '<span class="post__cat">' + esc(p.badge || CATS[p.category] || 'Магазин') + '</span>'
