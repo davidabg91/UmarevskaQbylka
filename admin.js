@@ -457,11 +457,20 @@
   const sharedNote = o => o && o.review_shared_at
     ? '✓ Отбелязано: съобщението е ' + (o.review_shared_via === 'copy' || !o.review_shared_via ? 'копирано' : 'отворено в ' + SHARED_VIA[o.review_shared_via]) + ' на ' + esc(fmtDT(o.review_shared_at)) + ' — вероятно е пратено на клиента.'
     : '';
-  const orderTabs = () => `<div class="otabs" role="tablist">${[['list', 'Списък'], ['stats', 'Статистика']].map(t =>
-    `<button role="tab" aria-selected="${S.orderTab === t[0]}" class="${S.orderTab === t[0] ? 'active' : ''}" data-otab="${t[0]}">${t[1]}</button>`).join('')}</div>`;
+  /* Коледните подаръчни кутии се изпращат по-късно от останалите поръчки, затова са в отделен раздел.
+     Поръчка, в която има поне една кутия, отива там цялата (и с другите продукти в нея) и не се показва в „Списък“. */
+  const GIFT_ID = '1771b64c-ecb6-4f8e-80bd-c0f5f8c4a76d';
+  const isGiftItem = i => String((i && i.id) || '').indexOf(GIFT_ID) >= 0 || /коледна\s+подаръчна\s+кутия/i.test((i && i.name) || '');
+  const giftQty = o => (o.items || []).reduce((a, i) => a + (isGiftItem(i) ? (+i.qty || 0) : 0), 0);
+  const isGiftOrder = o => giftQty(o) > 0;
+  const giftWaiting = o => isGiftOrder(o) && (o.status === 'new' || o.status === 'confirmed');
+  const orderTabs = () => { const wait = S.orders.filter(giftWaiting).length;
+    return `<div class="otabs" role="tablist">${[['list', 'Списък'], ['gift', '🎁 Коледни кутии'], ['stats', 'Статистика']].map(t =>
+    `<button role="tab" aria-selected="${S.orderTab === t[0]}" class="${S.orderTab === t[0] ? 'active' : ''}" data-otab="${t[0]}">${t[1]}${t[0] === 'gift' && wait ? `<b class="otabs__n">${num(wait)}</b>` : ''}</button>`).join('')}</div>`; };
   function viewOrders() {
     if (S.orderTab === 'stats') return orderTabs() + viewOrderStats();
-    return orderTabs() + viewOrderList();
+    if (S.orderTab === 'gift') return orderTabs() + viewOrderList(true);
+    return orderTabs() + viewOrderList(false);
   }
 
   /* --- статистика на поръчките за избран период --- */
@@ -693,18 +702,28 @@
     toast('Изтеглен е Excel файл за ' + label);
   }
 
-  function viewOrderList() {
+  function viewOrderList(gift) {
     const idx = revIndex();
-    const counts = { all: S.orders.length, reviewed: 0 };
-    S.orders.forEach(o => { counts[o.status] = (counts[o.status] || 0) + 1; if (idx.byOrder[o.id]) counts.reviewed++; });
+    const base = S.orders.filter(o => isGiftOrder(o) === !!gift);
+    const counts = { all: base.length, reviewed: 0 };
+    base.forEach(o => { counts[o.status] = (counts[o.status] || 0) + 1; if (idx.byOrder[o.id]) counts.reviewed++; });
     const q = S.orderSearch.trim().toLowerCase();
-    const rows = S.orders.filter(o => (S.orderFilter === 'all' || o.status === S.orderFilter || (S.orderFilter === 'reviewed' && idx.byOrder[o.id])) &&
+    const live = base.filter(o => o.status !== 'cancelled'), wait = base.filter(giftWaiting);
+    const boxes = list => list.reduce((a, o) => a + giftQty(o), 0);
+    const mixed = wait.filter(o => (o.items || []).some(i => !isGiftItem(i))).length;
+    const head = !gift ? '' : `<div class="tiles" style="margin-bottom:1rem">
+        <div class="tile"><span class="tile__label">Чакат изпращане</span><span class="tile__value">${num(wait.length)}</span><span class="tile__sub">${num(boxes(wait))} кутии за приготвяне</span></div>
+        <div class="tile"><span class="tile__label">Всички поръчки с кутии</span><span class="tile__value">${num(live.length)}</span><span class="tile__sub">${num(boxes(live))} кутии · без отказаните</span></div>
+        <div class="tile"><span class="tile__label">Оборот</span><span class="tile__value">${money(live.reduce((a, o) => a + (+o.total || 0), 0))}</span><span class="tile__sub">без отказаните</span></div>
+      </div>
+      <p class="note" style="margin-bottom:1rem">Тук са само поръчките с коледна подаръчна кутия — те не се показват в „Списък“, за да не се изпратят заедно с другите.${mixed ? ` <b>${num(mixed)} от чакащите имат и други продукти</b> в същата поръчка.` : ''}</p>`;
+    const rows = base.filter(o => (S.orderFilter === 'all' || o.status === S.orderFilter || (S.orderFilter === 'reviewed' && idx.byOrder[o.id])) &&
       (!q || [o.code, o.customer_name, o.phone, o.email, o.address, o.city, o.office_name].join(' ').toLowerCase().includes(q)));
-    return `<div class="card"><div class="bar" style="margin-bottom:1rem">
+    return head + `<div class="card"><div class="bar" style="margin-bottom:1rem">
         <div class="chips">${[['all', 'Всички']].concat(Object.keys(ORDER_ST).map(k => [k, ORDER_ST[k][0]]), [['reviewed', '★ С отзив']]).map(c =>
           `<button class="chip${S.orderFilter === c[0] ? ' active' : ''}" data-ofilter="${c[0]}">${esc(c[1])}<b>${num(counts[c[0]] || 0)}</b></button>`).join('')}</div>
         <input class="search" id="orderSearch" type="search" placeholder="Търси по име, телефон, номер…" value="${esc(S.orderSearch)}" aria-label="Търсене в поръчките" />
-        <button class="btn btn--ghost btn--sm" data-csv>Свали в Excel (CSV)</button>
+        <button class="btn btn--ghost btn--sm" data-csv="${gift ? 'gift' : 'list'}">Свали в Excel (CSV)</button>
       </div>${ordersTable(rows)}</div>`;
   }
 
@@ -2053,17 +2072,18 @@
 
   /* ====================================================================== действия */
   function patchLocal(list, id, patch) { const r = list.find(x => x.id === id); if (r) Object.assign(r, patch); }
-  function csv() {
+  function csv(which) {
+    const list = which === 'gift' ? S.orders.filter(isGiftOrder) : which === 'list' ? S.orders.filter(o => !isGiftOrder(o)) : S.orders;
     const head = ['Номер', 'Дата', 'Статус', 'Клиент', 'Телефон', 'Имейл', 'Получаване', 'Адрес / офис / обект', 'Тегло (кг)', 'Продукти', 'Стоки (€)', 'Код за отстъпка', 'Отстъпка (€)', 'Доставка (€)', 'Товарителница', 'Бележка'];
     const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-    const lines = [head.map(q).join(';')].concat(S.orders.map(o => [o.code, fmtDT(o.created_at), (ORDER_ST[o.status] || [o.status])[0], o.customer_name, o.phone, o.email,
+    const lines = [head.map(q).join(';')].concat(list.map(o => [o.code, fmtDT(o.created_at), (ORDER_ST[o.status] || [o.status])[0], o.customer_name, o.phone, o.email,
       deliveryText(o), o.delivery === 'pickup' ? o.pickup_place : o.delivery === 'office' ? o.office_name : [o.city, o.address].filter(Boolean).join(', '),
       o.weight_kg == null ? '' : String(o.weight_kg).replace('.', ','),
       (o.items || []).map(i => i.name + ' ' + (i.meta || '') + ' x' + i.qty).join(' | '), String(o.total).replace('.', ','),
       o.discount_code ? o.discount_code + ' (−' + o.discount_percent + '%)' : '', o.discount_amount == null ? '' : String(o.discount_amount).replace('.', ','),
       o.delivery_price == null ? '' : String(o.delivery_price).replace('.', ','),
       S.shipments.filter(x => x.order_id === o.id && !x.cancelled_at).map(x => (COURIER[x.courier] || x.courier) + ' ' + x.number).join(', '), o.note].map(q).join(';')));
-    download('porachki-' + dayKey(new Date()) + '.csv', '﻿' + lines.join('\r\n'), 'text/csv;charset=utf-8');
+    download((which === 'gift' ? 'koledni-kutii-' : 'porachki-') + dayKey(new Date()) + '.csv', '﻿' + lines.join('\r\n'), 'text/csv;charset=utf-8');
   }
   function ics() {
     const act = S.subs.filter(s => s.status === 'active' && s.delivery_day);
@@ -2116,7 +2136,7 @@
     else if (ds.otab) { S.orderTab = ds.otab; render(); }
     else if (ds.ocalled) { const at = new Date().toISOString(); guard(D.update('orders', ds.ocalled, { office_called_at: at })).then(() => { patchLocal(S.orders, ds.ocalled, { office_called_at: at }); render(); toast('Отбелязано — ще напомня пак след ' + OFFICE_WAIT_DAYS + ' дни, ако пратката още стои'); }); }
     else if (ds.oper) { S.ostat.preset = ds.oper; render(); }
-    else if ('csv' in ds) csv();
+    else if ('csv' in ds) csv(ds.csv);
     else if ('xlsx' in ds) statsXlsx();
     else if ('ics' in ds) ics();
     else if (ds.cal) { S.calMonth = new Date(S.calMonth.getFullYear(), S.calMonth.getMonth() + (+ds.cal), 1); render(); }
