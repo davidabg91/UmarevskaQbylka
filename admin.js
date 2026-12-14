@@ -526,8 +526,10 @@
   }
   const ordersBetween = (from, to) => { const a = from.getTime(), b = addDays(to, 1).getTime();
     return S.orders.filter(o => { const t = new Date(o.created_at).getTime(); return t >= a && t < b; }); };
-  /* „10 кг, Едър (8,5+ см) · 2 €/кг“ → 10; продуктите на бройка (сок, оцет) нямат килограми */
-  const itemKg = i => { const m = /^\s*(\d+(?:[.,]\d+)?)\s*кг/i.exec(i.meta || ''); return m ? parseFloat(m[1].replace(',', '.')) : 0; };
+  /* „10 кг, Едър (8,5+ см) · 2 €/кг“ → 10; продуктите на бройка (сок, оцет) нямат килограми.
+     Коледната кутия се продава на бройка („22 € / кутия“), но вътре са 10 кг ябълки — брои се като килограми. */
+  const GIFT_KG = 10;
+  const itemKg = i => { if (isGiftItem(i)) return GIFT_KG; const m = /^\s*(\d+(?:[.,]\d+)?)\s*кг/i.exec(i.meta || ''); return m ? parseFloat(m[1].replace(',', '.')) : 0; };
   const kgText = v => (Math.round(v * 10) / 10).toLocaleString('bg-BG') + ' кг';
   const delta = (now, before) => {
     if (!before) return '';
