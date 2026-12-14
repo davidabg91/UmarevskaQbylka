@@ -512,14 +512,20 @@ function pigeonQuote(d: any): Quote {
   return { price: round2(d.total_price), currency: String(d.currency || "EUR"), lines, expected: null };
 }
 // „delivered“ се хваща отделно по-долу; „shipment_in_delivery“ (в офиса / при куриера) НЕ е краен статус
+// Доставена е само когато клиентът я е взел („shipment_delivered_to_recipient“). „shipment_delivered_to_office“ значи,
+// че е стигнала до офиса/автомата и чака — проследяването трябва да продължи.
+const pigeonDelivered = (code: unknown) => {
+  const s = String(code || "");
+  return /delivered/i.test(s) && !/not_delivered|undelivered|office|locker|hub|return|sender/i.test(s);
+};
 const PIGEON_FINAL = /cancel|redirect|untracked|return|refus|lost|destroy/i;
 function pigeonTrack(number: string, t: any): Track {
   const code = String(t.status_code || "");
   const events: Event[] = (t.tracking || []).map((e: any) => ({
     time: iso(e.created_at) || "", text: cut(e.status, 200), place: "",
   })).filter((e: Event) => e.time || e.text);
-  const delivered = !!t.delivery_date || /delivered/i.test(code);
-  const done = delivered ? (t.tracking || []).slice().reverse().find((e: any) => /delivered/i.test(String(e.status_code || ""))) : null;
+  const done = (t.tracking || []).slice().reverse().find((e: any) => pigeonDelivered(e.status_code));
+  const delivered = pigeonDelivered(code) || !!done;
   return {
     number,
     status: cut(t.status || (events.length ? events[events.length - 1].text : "Регистрирана пратка"), 190),
