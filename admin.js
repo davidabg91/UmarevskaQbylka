@@ -332,7 +332,7 @@
     const mrr = active.reduce((a, s) => a + (+s.price || 0), 0);
     const newOrders = S.orders.filter(o => o.status === 'new').length;
     const rem = reminders();
-    return appCard() + giftDueCard(giftDue()) + officeWaitCard(officeWaits(), true) + (rem.length ? remindCard(rem) : '') +
+    return appCard() + giftDueCard(giftDue()) + officeWaitCard(officeWaits(), true) + stuckCard(stuckShips(), true) + (rem.length ? remindCard(rem) : '') +
       `<div class="tiles">
         <div class="tile${newOrders ? ' tile--accent' : ''}"><span class="tile__label">Нови поръчки</span><span class="tile__value">${num(newOrders)}</span><span class="tile__sub">чакат потвърждение</span></div>
         <div class="tile"><span class="tile__label">Поръчки</span><span class="tile__value">${num(ordersIn.length)}</span><span class="tile__sub">${rangeLabel()}</span></div>
@@ -1837,10 +1837,7 @@
     if (s.courier === 'pigeon') {
       /* „Готова за взимане в офис/АПС“ — чака клиента от този момент */
       if (/delivered_to_(office|locker)|готова за взимане/i.test((s.status_en || '') + ' ' + (s.status || ''))) return at(last);
-      /* другите статуси не казват дали е в офиса. Пратка до офис стига за 1–2 дни, затова: поръчка до офис, която е тръгнала и няма ново движение от 4 дни, почти сигурно чака клиента. */
-      const code = (s.status_en || '') + ' ' + (s.status || '');
-      if (!o || o.delivery !== 'office' || !last || /registered|accepted_in_office|регистрирана|приета/i.test(code)) return null;
-      return at(last);
+      return null;
     }
     return null;
   }
@@ -1872,6 +1869,49 @@
             ${o ? `<button class="btn btn--green btn--sm" data-ocalled="${esc(o.id)}">Обадих се</button>` : ''}</span></li>`; }).join('')}</ul></div>`;
   }
 
+  /* --- заседнали пратки: куриерът ги е приел, не чакат клиента в офис, а няма ново движение повече от 2 дни --- */
+  const STUCK_DAYS = 2;
+  /* още не е предадена на куриера (само е направена товарителница) */
+  const NOT_SENT = /awaiting delivery|подготвена|създадена|очаква предаване|регистрирана|shipment_registered|получена информация/i;
+  /* времето без неделите — тогава куриерите не возят и всяка пратка от събота щеше да излиза в понеделник */
+  function movingTime(iso) {
+    const a = new Date(iso).getTime(), b = Date.now(), d = new Date(a);
+    let ms = b - a;
+    for (d.setHours(0, 0, 0, 0); d.getTime() < b; d.setDate(d.getDate() + 1)) {
+      if (d.getDay() !== 0) continue;
+      const next = new Date(d); next.setDate(next.getDate() + 1);
+      ms -= Math.max(0, Math.min(b, next.getTime()) - Math.max(a, d.getTime()));
+    }
+    return ms;
+  }
+  function stuckShips() {
+    const out = [], long = iso => movingTime(iso) > STUCK_DAYS * 86400000;
+    S.shipments.forEach(s => {
+      if (s.cancelled_at || s.delivered_at || s.final || s.manual || s.env === 'demo') return;
+      const ev = s.events || [], last = ev[ev.length - 1];
+      if (!last || !last.time || NOT_SENT.test([s.status_en, s.status, last.text].join(' '))) return;
+      const o = S.orders.find(x => x.id === s.order_id);
+      if (officeSince(s, o) || !long(last.time)) return;
+      /* „Проверих“ скрива предупреждението; без ново движение то излиза пак след още 2 дни */
+      const checked = o && o.office_called_at && new Date(o.office_called_at) > new Date(last.time) ? o.office_called_at : null;
+      if (checked && !long(checked)) return;
+      out.push({ s, o, last, days: daysSince(last.time), checked });
+    });
+    return out.sort((a, b) => b.days - a.days);
+  }
+  function stuckCard(list, compact) {
+    if (!list.length) return '';
+    return `<div class="card remind"><div class="card__head"><h2>Заседнали пратки: без движение над ${STUCK_DAYS} дни</h2>${compact ? '<button class="linkbtn" data-go="ships">Към пратките</button>' : `<small>${num(list.length)} ${list.length === 1 ? 'пратка' : 'пратки'}</small>`}</div>
+      <p class="note" style="margin:-.4rem 0 .8rem">Обадете се на куриера и попитайте къде е пратката. Неделите не се броят.</p>
+      <ul class="remind__list">${list.map(x => {
+        const o = x.o, s = x.s;
+        return `<li class="remind__item"><span class="remind__date"><span class="badge badge--new">${num(x.days)} ${x.days === 1 ? 'ден' : 'дни'} без движение</span></span>
+          <span class="remind__who"><b>${esc(o ? o.customer_name : 'Изтрита поръчка')}${s.cod_amount ? ' — ' + money(s.cod_amount) + ' наложен платеж' : ''}</b>
+            <span>${esc(COURIER[s.courier] || s.courier)} ${esc(s.number)}${o ? ' · ' + esc(o.code) : ''} · последно: ${esc(s.status || x.last.text)}${x.last.place ? ', ' + esc(x.last.place) : ''} на ${esc(fmtDT(x.last.time))}${x.checked ? ' · проверено на ' + esc(fmtDay(new Date(x.checked))) : ''}</span></span>
+          <span class="actions"><a class="btn btn--ghost btn--sm" href="${esc(trackUrl(s))}" target="_blank" rel="noopener">Проследяване при куриера</a>
+            ${o ? `<button class="btn btn--green btn--sm" data-ochecked="${esc(o.id)}">Проверих</button>` : ''}</span></li>`; }).join('')}</ul></div>`;
+  }
+
   /* --- изглед „Пратки“ --- */
   function viewShips() {
     if (!S.courierCfg && D.mode === 'supabase') ensureCfg().then(() => { if (S.view === 'ships') renderQuiet(); }).catch(() => {});
@@ -1894,7 +1934,7 @@
             <td>${esc(COURIER[s.courier] || s.courier)}<small class="mono">${esc(s.number)}${s.env === 'demo' ? ' · тест' : ''}${s.manual ? ' · ръчно' : ''}</small></td>
             <td>${shipBadge(s)}${s.cancelled_at ? `<small>${h ? 'заменена с ' + esc(COURIER[h.courier] || h.courier) + ' № <span class="mono">' + esc(h.number) + '</span>' : 'без нова товарителница'}</small>` : s.events && s.events.length ? `<small>${esc(s.events[s.events.length - 1].place || '')}</small>` : ''}</td>
             <td class="num">${s.cod_amount ? money(s.cod_amount) : '—'}</td><td class="num">${s.price != null ? cur(s.price, s.currency) : '—'}</td></tr>`; };
-    return officeWaitCard(officeWaits()) + `${setup ? `<div class="card remind"><div class="card__head"><h2>Свържете куриерите</h2><button class="btn btn--green btn--sm" data-scfg>Настройки на куриерите</button></div>
+    return officeWaitCard(officeWaits()) + stuckCard(stuckShips()) + `${setup ? `<div class="card remind"><div class="card__head"><h2>Свържете куриерите</h2><button class="btn btn--green btn--sm" data-scfg>Настройки на куриерите</button></div>
         <p class="note">За истински товарителници въведете данните на подателя и акаунтите си в e-Econt, Спиди и Pigeon Express. Дотогава Еконт работи в тестов режим — пробните товарителници не са истински.</p></div>` : ''}
       <div class="tiles">
         <div class="tile"><span class="tile__label">В движение</span><span class="tile__value">${num(moving.length)}</span><span class="tile__sub">пратки на път</span></div>
@@ -2150,7 +2190,7 @@
   function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
 
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-view],[data-go],[data-range],[data-order],[data-sub],[data-close-drawer],[data-ofilter],[data-csv],[data-xlsx],[data-ics],[data-cal],[data-deliver],[data-ostatus],[data-onote],[data-oship],[data-odel],[data-sstatus],[data-ssave],[data-sdel],[data-msgread],[data-msgdel],[data-push],[data-install],[data-product],[data-pnew],[data-psave],[data-pdel],[data-plan],[data-plnew],[data-plsave],[data-pldel],[data-bnsave],[data-otab],[data-oper],[data-ocalled],[data-rvf],[data-rvsrc],[data-rvst],[data-rvreply],[data-rvdel],[data-rvlink],[data-rvcopy],[data-rvsent],[data-cf],[data-cgen],[data-ccopy],[data-ccopyall],[data-ctoggle],[data-cedit],[data-csave],[data-cdel],[data-cxlsx],[data-rvsetsave],[data-xmsave]');
+    const t = e.target.closest('[data-view],[data-go],[data-range],[data-order],[data-sub],[data-close-drawer],[data-ofilter],[data-csv],[data-xlsx],[data-ics],[data-cal],[data-deliver],[data-ostatus],[data-onote],[data-oship],[data-odel],[data-sstatus],[data-ssave],[data-sdel],[data-msgread],[data-msgdel],[data-push],[data-install],[data-product],[data-pnew],[data-psave],[data-pdel],[data-plan],[data-plnew],[data-plsave],[data-pldel],[data-bnsave],[data-otab],[data-oper],[data-ocalled],[data-ochecked],[data-rvf],[data-rvsrc],[data-rvst],[data-rvreply],[data-rvdel],[data-rvlink],[data-rvcopy],[data-rvsent],[data-cf],[data-cgen],[data-ccopy],[data-ccopyall],[data-ctoggle],[data-cedit],[data-csave],[data-cdel],[data-cxlsx],[data-rvsetsave],[data-xmsave]');
     if (!t) return;
     const ds = t.dataset;
     if (ds.view || ds.go) { if (ds.go) closeDrawer(); if ('rvall' in ds) { S.revFilter = 'all'; S.revSrc = 'all'; } if ('gifttab' in ds) S.orderTab = 'gift'; S.view = ds.view || ds.go; try { history.replaceState(null, '', '#' + S.view); } catch (err) {} render(); window.scrollTo(0, 0); }
@@ -2173,6 +2213,7 @@
     else if (ds.ofilter) { S.orderFilter = ds.ofilter; render(); }
     else if (ds.otab) { S.orderTab = ds.otab; render(); }
     else if (ds.ocalled) { const at = new Date().toISOString(); guard(D.update('orders', ds.ocalled, { office_called_at: at })).then(() => { patchLocal(S.orders, ds.ocalled, { office_called_at: at }); render(); toast('Отбелязано — ще напомня пак след ' + OFFICE_WAIT_DAYS + ' дни, ако пратката още стои'); }); }
+    else if (ds.ochecked) { const at = new Date().toISOString(); guard(D.update('orders', ds.ochecked, { office_called_at: at })).then(() => { patchLocal(S.orders, ds.ochecked, { office_called_at: at }); render(); toast('Отбелязано — ще предупредя пак след ' + STUCK_DAYS + ' дни, ако няма движение'); }); }
     else if (ds.oper) { S.ostat.preset = ds.oper; render(); }
     else if ('csv' in ds) csv(ds.csv);
     else if ('xlsx' in ds) statsXlsx();
@@ -2283,7 +2324,7 @@
     if (act && navEl.scrollWidth > navEl.clientWidth) navEl.scrollTo({ left: Math.max(0, act.offsetLeft - navEl.offsetLeft - 44), behavior: 'smooth' });
     const badges = { orders: S.orders.filter(o => o.status === 'new').length + giftDue().filter(o => o.status !== 'new').length, subs: S.subs.filter(s => s.status === 'new').length,
                      messages: S.msgs.filter(m => m.status === 'new').length, reviews: S.reviews.filter(r => r.status === 'pending').length, calendar: reminders().filter(x => x.late || x.today).length,
-                     ships: S.shipments.filter(s => s.final && !s.delivered_at && !s.cancelled_at && s.env !== 'demo').length + officeWaits().length };
+                     ships: S.shipments.filter(s => s.final && !s.delivered_at && !s.cancelled_at && s.env !== 'demo').length + officeWaits().length + stuckShips().length };
     $$('[data-badge]').forEach(i => { const n = badges[i.dataset.badge] || 0; i.textContent = n; i.classList.toggle('on', n > 0); });
     $('#view').innerHTML = views[S.view]();
     if (S.view === 'ships') autoTrack(S.shipments);
