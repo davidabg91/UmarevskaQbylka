@@ -465,26 +465,13 @@ const imgFb = u => localImg(u) ? ' data-fb="' + String(u).replace(/&/g, '&amp;')
       <button class="btn sub__btn" data-plan="${esc(pl.tier + ' — ' + pl.title)}" data-price="${esc(pl.price)}" data-kg="${esc(pl.kg)}">Абонирай се <svg class="ico"><use href="#i-arrow"/></svg></button>
     </article>`;
   }
-  /* структурирани данни за търсачките: продуктите с актуалните им цени от базата */
+  /* структурирани данни за търсачките: списък с адресите на продуктите. Цените са само в страницата на всеки продукт —
+     там са за цяла опаковка, а тук щяха да са за килограм и да си противоречат. */
   function productSchema(products) {
-    const site = 'https://umarevska-yabalka.com/';
-    const abs = u => /^https?:/i.test(u || '') ? u : site + String(u || 'img/apples.jpg').replace(/^\//, '');
+    const pages = products.map(p => ({ p, url: window.umProductUrl && window.umProductUrl(p) })).filter(x => x.url);
+    if (!pages.length) return;
     const data = { '@context': 'https://schema.org', '@type': 'ItemList', name: 'Ябълки и ябълков сок от Умаревска Ябълка',
-      itemListElement: products.map((p, i) => {
-        const price = priceOf(p).toFixed(2), all = sizesOf(p).map((s, i) => priceOf(p, i));
-        const page = (window.umProductUrl && window.umProductUrl(p)) || site + '#shop';   /* собствената страница на продукта */
-        const offer = all.length > 1
-          ? { '@type': 'AggregateOffer', url: page, priceCurrency: 'EUR', lowPrice: Math.min(...all).toFixed(2), highPrice: Math.max(...all).toFixed(2),
-            offerCount: all.length, availability: 'https://schema.org/InStock', seller: { '@id': site + '#organization' } }
-          : { '@type': 'Offer', url: page, priceCurrency: 'EUR', price: price, availability: 'https://schema.org/InStock',
-            seller: { '@id': site + '#organization' } };
-        if (p.sale_type === 'kg' && all.length < 2) offer.priceSpecification = { '@type': 'UnitPriceSpecification', price: price, priceCurrency: 'EUR',
-          referenceQuantity: { '@type': 'QuantitativeValue', value: 1, unitCode: 'KGM' } };
-        const item = { '@type': 'Product', name: p.category === 'variety' ? 'Ябълки ' + p.name : p.name, image: abs(localImg(p.image_url, 'jpg') || p.image_url),
-          brand: { '@type': 'Brand', name: 'Умаревска Ябълка' }, offers: offer };
-        if (p.description || p.lead) item.description = p.description || p.lead;
-        return { '@type': 'ListItem', position: i + 1, item: item };
-      }) };
+      itemListElement: pages.map((x, i) => ({ '@type': 'ListItem', position: i + 1, name: x.p.category === 'variety' ? 'Ябълки ' + x.p.name : x.p.name, url: x.url })) };
     let el = document.getElementById('ldProducts');
     if (!el) { el = document.createElement('script'); el.type = 'application/ld+json'; el.id = 'ldProducts'; document.head.appendChild(el); }
     el.textContent = JSON.stringify(data);

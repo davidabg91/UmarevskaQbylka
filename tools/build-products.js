@@ -28,7 +28,7 @@ const write = (f, s) => fs.writeFileSync(path.join(ROOT, f), s);
 const exists = f => fs.existsSync(path.join(ROOT, f));
 const today = new Date().toISOString().slice(0, 10);
 const MANIFEST = 'products-pages.js';
-const VER = { css: 7, js: 9, rv: 2 };   /* вдигат се при промяна на product.css / um-products.js / um-reviews.js */
+const VER = { css: 7, js: 10, rv: 3 };   /* вдигат се при промяна на product.css / um-products.js / um-reviews.js */
 
 function replaceOnce(s, re, to, what) {
   if (!re.test(s)) throw new Error('Шаблонът не съдържа: ' + what);
@@ -127,10 +127,11 @@ function mirrorImages() {
     return s;
   };
 
-  /* lastmod в картата на сайта се сменя само когато данните на продукта са се променили */
+  /* lastmod в картата на сайта се сменя само когато данните на продукта (или описанието им за търсачките) са се променили */
   const mapOld = {};
   (exists('sitemap.xml') ? read('sitemap.xml') : '').replace(/<url><loc>([^<]+)<\/loc><lastmod>([^<]+)<\/lastmod><\/url>/g, (m, loc, d) => { mapOld[loc] = d; return m; });
   const embedded = f => { const m = exists(f) && read(f).match(/<script type="application\/json" id="productData">([\s\S]*?)<\/script>/); return m ? m[1] : ''; };
+  const ldOf = f => { const m = exists(f) && read(f).match(/<script type="application\/ld\+json" id="ldProduct">([\s\S]*?)<\/script>/); return m ? m[1] : ''; };
   const lastmod = {};
 
   products.forEach((p, i) => {
@@ -145,7 +146,8 @@ function mirrorImages() {
     const meta = name + ' от производител. ' + (lead ? lead + (/[.!?…]$/.test(lead) ? ' ' : '. ') : '') + priceLine;
     const img = P.shareImg(p);
     const json = JSON.stringify(p).replace(/</g, '\\u003c');
-    lastmod[url] = (embedded(file) === json && mapOld[url]) || today;
+    const ld = JSON.stringify(P.schema(p, url)).replace(/</g, '\\u003c');
+    lastmod[url] = (embedded(file) === json && ldOf(file) === ld && mapOld[url]) || today;
 
     const head = `<title>${esc(title)}</title>
   <meta name="description" content="${esc(meta)}" />
@@ -160,13 +162,13 @@ function mirrorImages() {
   <meta property="og:title" content="${esc(title)}" />
   <meta property="og:description" content="${esc(meta)}" />
   <meta property="og:image" content="${esc(img)}" />
-  <meta property="product:price:amount" content="${P.minPriceOf(p).toFixed(2)}" />
+  <meta property="product:price:amount" content="${P.startPriceOf(p).toFixed(2)}" />
   <meta property="product:price:currency" content="EUR" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${esc(title)}" />
   <meta name="twitter:description" content="${esc(meta)}" />
   <meta name="twitter:image" content="${esc(img)}" />
-  <script type="application/ld+json" id="ldProduct">${JSON.stringify(P.schema(p, url)).replace(/</g, '\\u003c')}</script>
+  <script type="application/ld+json" id="ldProduct">${ld}</script>
   <script type="application/json" id="productData">${json}</script>
 `;
     const main = `<main class="product" id="productRoot" data-pid="${esc(p.id)}">\n    ${P.mainHtml(p)}\n  </main>`;

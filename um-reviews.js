@@ -81,7 +81,7 @@
     var st = stats();
     if (!st.n || !o || !Array.isArray(o['@graph'])) return o;
     o['@graph'].forEach(function (node) {
-      if (node['@type'] !== 'Product') return;
+      if (node['@type'] !== 'Product' && node['@type'] !== 'ProductGroup') return;
       node.aggregateRating = { '@type': 'AggregateRating', ratingValue: (Math.round(st.avg * 10) / 10).toString(), reviewCount: st.n, bestRating: 5, worstRating: 1 };
       node.review = S.list.slice(0, 10).map(function (r) {
         var x = { '@type': 'Review', author: { '@type': 'Person', name: r.author }, datePublished: String(r.created_at).slice(0, 10),

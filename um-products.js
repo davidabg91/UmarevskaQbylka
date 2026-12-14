@@ -154,28 +154,74 @@
       + '<span class="post__more">Към продукта <svg class="ico"><use href="#i-arrow"/></svg></span></div></a>';
   }
 
+  /* опаковките, които може да се поръчат (размер × грамаж). Всяка има свой адрес, който я избира в страницата:
+     produkt-….html?razmer=edar&kg=10 — Google „Пазаруване“ иска точната цена на опаковката, не цената за килограм */
+  function variantsOf(p) {
+    if (p.sale_type !== 'kg') return [];
+    var sizes = sizesOf(p), out = [];
+    (sizes.length ? sizes : [null]).forEach(function (s, si) {
+      weightsOf(p).forEach(function (kg) {
+        var slug = s ? slugify(s.name) : '';
+        out.push({ si: si, kg: kg, label: (s ? sizeLabel(s) + ', ' : '') + fmt(kg) + ' кг', price: Math.round(kg * priceOf(p, si) * 100) / 100,
+          query: '?' + (slug ? 'razmer=' + slug + '&' : '') + 'kg=' + kg, key: (slug ? slug.slice(0, 8) + '-' : '') + kg });
+      });
+    });
+    return out;
+  }
+  /* опаковката от адреса (или null, ако няма такава) */
+  function variantFrom(p, search) {
+    var q = new URLSearchParams(search || ''), kg = +q.get('kg'), size = q.get('razmer') || '';
+    if (!kg && !size) return null;
+    return variantsOf(p).filter(function (v) {
+      var s = sizesOf(p)[v.si];
+      return (!size || (s && slugify(s.name) === size)) && (!kg || v.kg === kg);
+    })[0] || null;
+  }
+  /* цената, с която страницата се отваря: първият размер и най-първата опаковка (или 1 брой) */
+  function startPriceOf(p) { var v = variantsOf(p)[0]; return v ? v.price : priceOf(p); }
+
+  /* връщане — както е в общите условия, т. 6: пресните ябълки (и кутиите с тях) не подлежат на връщане;
+     сок и оцет в ненарушена опаковка — 14 дни, връщането е за сметка на клиента */
+  function returnPolicy(p) {
+    var fresh = p.sale_type === 'kg' || !!p.varieties;
+    var r = { '@type': 'MerchantReturnPolicy', applicableCountry: 'BG', merchantReturnLink: SITE + 'obshti-usloviya.html',
+      returnPolicyCategory: 'https://schema.org/' + (fresh ? 'MerchantReturnNotPermitted' : 'MerchantReturnFiniteReturnWindow') };
+    if (!fresh) { r.merchantReturnDays = 14; r.returnMethod = 'https://schema.org/ReturnByMail'; r.returnFees = 'https://schema.org/ReturnFeesCustomerResponsibility'; }
+    return r;
+  }
+
   /* структурирани данни за търсачките */
   function schema(p, url) {
-    var name = nameOf(p), desc = descOf(p), sizes = sizesOf(p);
-    var one = function (si, label) {
-      var price = priceOf(p, si).toFixed(2);
-      var o = { '@type': 'Offer', url: url, priceCurrency: 'EUR', price: price, availability: 'https://schema.org/InStock',
-        itemCondition: 'https://schema.org/NewCondition', seller: { '@type': 'Organization', '@id': SITE + '#organization', name: BRAND, url: SITE } };
-      if (label) o.name = label;
-      if (p.sale_type === 'kg') o.priceSpecification = { '@type': 'UnitPriceSpecification', price: price, priceCurrency: 'EUR',
-        referenceQuantity: { '@type': 'QuantitativeValue', value: 1, unitCode: 'KGM' } };
+    var name = nameOf(p), desc = descOf(p), vars = variantsOf(p), group = vars.length > 1;
+    var offer = function (price, link) {
+      return { '@type': 'Offer', url: link, priceCurrency: 'EUR', price: price.toFixed(2), availability: 'https://schema.org/InStock',
+        itemCondition: 'https://schema.org/NewCondition', seller: { '@type': 'Organization', '@id': SITE + '#organization', name: BRAND, url: SITE },
+        hasMerchantReturnPolicy: returnPolicy(p) };
+    };
+    var node = function (type, title) {
+      var o = { '@type': type, name: title, image: [shareImg(p)], category: CATS[p.category] || 'Магазин', brand: { '@type': 'Brand', name: BRAND } };
+      if (desc) o.description = desc;
+      if (p.origin) o.countryOfOrigin = { '@type': 'Country', name: p.origin };
       return o;
     };
-    var offer = one(0);
-    if (sizes.length > 1) {   /* по една оферта за всеки размер */
-      var all = sizes.map(function (s, i) { return priceOf(p, i); });
-      offer = { '@type': 'AggregateOffer', url: url, priceCurrency: 'EUR', lowPrice: Math.min.apply(null, all).toFixed(2), highPrice: Math.max.apply(null, all).toFixed(2),
-        offerCount: sizes.length, availability: 'https://schema.org/InStock', offers: sizes.map(function (s, i) { return one(i, name + ' — ' + sizeLabel(s)); }) };
+    var product = node(group ? 'ProductGroup' : 'Product', group || !vars.length ? name : name + ' — ' + vars[0].label);
+    product['@id'] = url + '#product';
+    if (group) {   /* по един продукт с точна цена за всяка опаковка */
+      product.url = url;
+      product.productGroupID = String(p.id);
+      product.variesBy = ['https://schema.org/size'];
+      product.hasVariant = vars.map(function (v) {
+        var x = node('Product', name + ' — ' + v.label);
+        x.sku = p.id + '-' + v.key;
+        x.inProductGroupWithID = String(p.id);
+        x.size = v.label;
+        x.offers = offer(v.price, url + v.query);
+        return x;
+      });
+    } else {
+      product.sku = String(p.id);
+      product.offers = offer(startPriceOf(p), url);
     }
-    var product = { '@type': 'Product', '@id': url + '#product', name: name, image: [shareImg(p)], sku: String(p.id),
-      category: CATS[p.category] || 'Магазин', brand: { '@type': 'Brand', name: BRAND }, offers: offer };
-    if (desc) product.description = desc;
-    if (p.origin) product.countryOfOrigin = { '@type': 'Country', name: p.origin };
     return { '@context': 'https://schema.org', '@graph': [product,
       { '@type': 'BreadcrumbList', itemListElement: [
         { '@type': 'ListItem', position: 1, name: 'Начало', item: SITE },
@@ -185,7 +231,7 @@
 
   var API = { SITE: SITE, BRAND: BRAND, esc: esc, fmt: fmt, slugify: slugify, nameOf: nameOf, descOf: descOf, unitOf: unitOf, priceOf: priceOf,
     promoOf: promoOf, absUrl: absUrl, shareImg: shareImg, setFileCheck: function (f) { hasFile = f; }, mainHtml: mainHtml, moreCard: moreCard, hidden: hidden, schema: schema,
-    sizesOf: sizesOf, sizeLabel: sizeLabel, baseOf: baseOf, minPriceOf: minPriceOf, fromOf: fromOf, sizesHtml: sizesHtml };
+    sizesOf: sizesOf, sizeLabel: sizeLabel, baseOf: baseOf, minPriceOf: minPriceOf, fromOf: fromOf, sizesHtml: sizesHtml, startPriceOf: startPriceOf };
   if (typeof module !== 'undefined' && module.exports) { module.exports = API; return; }   /* генераторът спира тук */
 
   /* ============================ в браузъра ============================ */
@@ -307,6 +353,8 @@
     var built; try { built = JSON.parse(data.textContent); } catch (e) { built = null; }
     if (!built) return;
     bind(built);
+    var pick = variantFrom(built, location.search);   /* адрес за точна опаковка (напр. от Google „Пазаруване“) */
+    if (pick && document.getElementById('productOrder')) document.getElementById('productOrder').innerHTML = orderHtml(built, pick.si, pick.kg);
     load().then(function (list) {
       var live = (list || []).filter(function (x) { return String(x.id) === String(built.id); })[0];
       var box = document.getElementById('productOrder');
