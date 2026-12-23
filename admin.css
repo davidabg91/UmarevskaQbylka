@@ -433,3 +433,26 @@ table.codes .linkbtn{font-size:.78rem;color:var(--green)}
 .switch[aria-checked="true"]{color:var(--green)}
 .switch[aria-checked="true"] i{background:var(--green)}
 .switch[aria-checked="true"] i::after{transform:translateX(20px)}
+
+/* промяна на продуктите в поръчка */
+.oitems,.oedit{display:flex;flex-direction:column;gap:.85rem}
+.oedit{padding:1rem;border:1.5px solid var(--green);border-radius:16px;background:#f4f8f4}
+.oedit .demo-note{margin:0}
+.items li>b{flex:0 0 auto;white-space:nowrap}
+.oedit .items li{align-items:center}
+.oedit .items li.is-new{box-shadow:inset 3px 0 0 var(--green);margin-left:-1rem;padding-left:1rem}
+.oedit__ctl{display:flex;align-items:center;gap:.6rem;flex:0 0 auto}
+.oedit__sum{min-width:3.6rem;text-align:right;font-variant-numeric:tabular-nums}
+.oedit__del{width:36px;height:36px;border:0;border-radius:50%;background:none;color:var(--muted);cursor:pointer;font-size:.95rem}
+.oedit__del:hover{background:var(--cream-2);color:var(--red)}
+.stepper{display:inline-flex;align-items:center;border:1.5px solid var(--line);border-radius:999px;background:#fff}
+.stepper button{width:36px;height:36px;border:0;background:none;cursor:pointer;font-size:1.1rem;font-weight:800;border-radius:50%}
+.stepper button:disabled{opacity:.3;cursor:default}
+.stepper b{min-width:1.5rem;text-align:center;font-variant-numeric:tabular-nums}
+.oedit .btn{text-transform:none;letter-spacing:0}
+.oedit .btn:disabled{opacity:.5;cursor:default;transform:none}
+.oedit .field .btn{white-space:normal;line-height:1.25;text-align:left}
+.oedit__pick{display:flex;gap:.5rem;align-items:center}
+.oedit__pick select{flex:1 1 auto;min-width:0}
+.oedit__pick .btn{flex:0 0 auto}
+@media(max-width:480px){.oedit{padding:.8rem}.oedit .items li:has(.oedit__ctl){flex-wrap:wrap;gap:.45rem}.oedit__ctl{width:100%;justify-content:space-between}}

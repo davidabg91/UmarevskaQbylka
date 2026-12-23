@@ -34,7 +34,7 @@
   const badge = (map, st) => { const m = map[st] || [st, 'off']; return `<span class="badge badge--${m[1]}">${esc(m[0])}</span>`; };
 
   const S = { view: 'home', range: 7, orders: [], subs: [], msgs: [], reviews: [], deliveries: [], events: [], stats: null, products: [], plans: [], banner: null,
-              shipments: [], courierCfg: null, lb: null, drawerOrder: null, orderFilter: 'all', orderSearch: '', calMonth: null,
+              shipments: [], courierCfg: null, lb: null, oe: null, drawerOrder: null, orderFilter: 'all', orderSearch: '', calMonth: null,
               orderTab: 'list', ostat: { preset: '30', from: '', to: '' },
               codes: [], rvSet: { enabled: true, percent: 5 }, xmas: {}, codeFilter: 'all', codeSrc: 'all', codeSearch: '', codeFresh: [],
               codeGen: { percent: 10, n: 1, prefix: '', until: '', note: '' },
@@ -1744,7 +1744,7 @@
   /* ====================================================================== чекмедже */
   const drawer = $('#drawer'), panel = $('#drawerPanel');
   function openDrawer(html) { S.drawerOrder = null; panel.innerHTML = html; drawer.classList.add('open'); drawer.setAttribute('aria-hidden', 'false'); const c = $('.drawer__close', panel); if (c) c.focus(); }
-  function closeDrawer() { drawer.classList.remove('open'); drawer.setAttribute('aria-hidden', 'true'); S.drawerOrder = null; }
+  function closeDrawer() { drawer.classList.remove('open'); drawer.setAttribute('aria-hidden', 'true'); S.drawerOrder = null; S.oe = null; }
   const contactBtns = (phone, email) => `<div class="actions">
       ${phone ? `<a class="btn btn--green btn--sm" href="tel:${esc(digits(phone))}">Обади се</a>
       <a class="btn btn--ghost btn--sm" href="viber://chat?number=${encodeURIComponent(intl(phone))}">Viber</a>
@@ -1768,9 +1768,110 @@
       ${other.length ? `<p class="note">${own.length ? 'Има отзив и от ' : 'От '}${other.map(x => `<button class="linkbtn" data-order="${esc(x.id)}">поръчка ${esc(x.code)}</button>`).join(', ')}</p>` : ''}
       ${own.length ? '<div class="actions"><button class="btn btn--ghost btn--sm" data-go="reviews" data-rvall>Към отзивите</button></div>' : ''}</div>`;
   }
+  /* --- продуктите в поръчката: клиентът добавя (или маха) нещо по телефона ---
+     Сумата и отстъпката се смятат окончателно в базата (um_order_items_edit); тук са само за преглед преди запис. */
+  const numText = n => String(Math.round((+n || 0) * 100) / 100).replace('.', ',');
+  const lineName = i => i.name + (i.meta ? ' (' + String(i.meta).split(' · ')[0] + ')' : '') + ' × ' + i.qty;
+  const itemsSum = list => Math.round((list || []).reduce((a, i) => a + (+i.price || 0) * (+i.qty || 0), 0) * 100) / 100;
+  /* теглото на един брой: килограмите от описанието, иначе от продукта (сок, оцет) */
+  const lineKg = i => { const kg = itemKg(i); if (kg) return kg; const p = S.products.find(x => String(i.id || '').indexOf('p-' + x.id) === 0) || S.products.find(x => x.name === i.name); return p ? +p.unit_kg || 0 : 0; };
+  const packKg = list => Math.max(1, Math.round(list.reduce((a, i) => a + lineKg(i) * (+i.qty || 0), 0) * 10) / 10);     /* както го смята сайтът */
+  function editSums(o, list) {
+    const sub = itemsSum(list), disc = o.discount_percent ? Math.round(sub * o.discount_percent) / 100 : 0, was = o.items || [];
+    const kg = o.weight_kg == null ? packKg(list) : Math.max(0.1, Math.round((packKg(list) + (+o.weight_kg) - packKg(was)) * 100) / 100);
+    return { sub: sub, disc: disc, total: Math.round((sub - disc) * 100) / 100, kg: kg };
+  }
+  /* продукт от каталога → редове за поръчката, със същите имена, описания и цени като в магазина */
+  function catalogLines(p) {
+    const promo = promoOn(p) ? ' (−' + numText(p.promo_percent) + '%)' : '';
+    if (p.sale_type !== 'kg') { const u = priceNow(p); return [{ id: 'p-' + p.id, name: p.name, meta: numText(u) + ' € / ' + (p.unit_label || 'бр.') + promo, qty: 1, price: u }]; }
+    const packs = (Array.isArray(p.weights) ? p.weights : []).map(Number).filter(x => x > 0), sizes = sizesOf(p), out = [];
+    (packs.length ? packs : [1]).forEach(kg => (sizes.length ? sizes : [null]).forEach((z, si) => {
+      const u = z ? offNow(p, +z.price) : priceNow(p);
+      out.push({ id: 'p-' + p.id + '-' + kg + (z ? '-s' + si : ''), name: p.category === 'variety' ? 'Ябълки ' + p.name : p.name,
+        meta: numText(kg) + ' кг' + (z ? ', ' + z.name + (z.range ? ' (' + z.range + ')' : '') : '') + ' · ' + numText(u) + ' €/кг' + promo, qty: 1, price: Math.round(kg * u * 100) / 100 });
+    }));
+    return out;
+  }
+  const oeDirty = () => !!S.oe && JSON.stringify(S.oe.items) !== S.oe.was;
+  const oeLeave = () => !oeDirty() || confirm('Промените в продуктите не са запазени. Да изляза ли без да ги запазя?');
+
+  function itemsBox(o) {
+    if (S.oe && S.oe.id === o.id) return itemsEdit(o);
+    return `<ul class="items">${(o.items || []).map(i => `<li><span>${esc(i.name)}<small>${esc(i.meta || '')} × ${esc(i.qty)}</small></span><b>${money((+i.price || 0) * (+i.qty || 1))}</b></li>`).join('')}
+        ${o.discount_code ? `<li><span>Стоки</span><b>${money(o.subtotal)}</b></li>
+        <li class="disc"><span>Отстъпка −${esc(o.discount_percent)}%<small>код <button class="linkbtn mono" data-go="codes">${esc(o.discount_code)}</button></small></span><b>−${money(o.discount_amount)}</b></li>
+        <li><span>Стоки след отстъпката</span><b>${money(o.total)}</b></li>` : `<li><span>Стоки</span><b>${money(o.total)}</b></li>`}
+        ${o.delivery_price ? `<li><span>Доставка</span><b>${money(o.delivery_price)}</b></li>` : ''}
+        <li><span>Общо</span><b class="sum">${money((+o.total || 0) + (+o.delivery_price || 0))}</b></li></ul>
+      ${o.edited_at ? `<p class="note">Продуктите са променени от вас на ${esc(fmtDT(o.edited_at))}. Клиентът първоначално поръча: ${esc((o.items_before || []).map(lineName).join(', '))} за ${money(itemsSum(o.items_before))}.</p>` : ''}
+      ${o.status !== 'cancelled' ? `<div class="actions"><button class="btn btn--green btn--sm" data-oedit="${esc(o.id)}">+ Добави или промени продукт</button></div>` : ''}`;
+  }
+  function itemsEdit(o) {
+    const E = S.oe, t = editSums(o, E.items), dirty = oeDirty(), had = JSON.parse(E.was).map(i => i.id + '|' + i.price);
+    const units = S.products.filter(p => p.active && p.sale_type !== 'kg'), kilos = S.products.filter(p => p.active && p.sale_type === 'kg');
+    E.cat = {};
+    const reg = l => { E.cat[l.id] = l; return l; };
+    const ship = shipsOf(o.id).find(liveShip), off = ship && !ship.manual && Math.abs((+ship.cod_amount || 0) - t.total) > 0.009;
+    const dis = E.busy ? ' disabled' : '';
+    return `<div class="oedit" role="group" aria-label="Промяна на продуктите">
+      <ul class="items">${E.items.map((i, n) => `<li${had.indexOf(i.id + '|' + i.price) < 0 ? ' class="is-new"' : ''}><span>${esc(i.name)}<small>${esc(i.meta || '')}</small></span>
+          <span class="oedit__ctl"><span class="stepper"><button data-oq="${n}|-1" aria-label="По-малко: ${esc(i.name)}"${i.qty <= 1 || E.busy ? ' disabled' : ''}>−</button><b>${esc(i.qty)}</b><button data-oq="${n}|1" aria-label="Повече: ${esc(i.name)}"${dis}>+</button></span>
+          <b class="oedit__sum">${money((+i.price || 0) * i.qty)}</b><button class="oedit__del" data-orm="${n}" aria-label="Махни: ${esc(i.name)}"${dis}>✕</button></span></li>`).join('') || '<li><span class="note">Няма продукти — добавете поне един.</span></li>'}</ul>
+      <div class="field">Добави към поръчката
+        ${units.length ? `<div class="actions">${units.map(p => reg(catalogLines(p)[0])).map(l => `<button class="btn btn--ghost btn--sm" data-oadd="${esc(l.id)}"${dis}>+ ${esc(l.name)} · ${money(l.price)}</button>`).join('')}</div>` : ''}
+        ${kilos.length ? `<div class="oedit__pick"><select id="oePick" aria-label="Ябълки за добавяне"${dis}><option value="">Ябълки: изберете сорт и количество</option>${kilos.map(p => `<optgroup label="${esc(p.name)}">${catalogLines(p).map(reg).map(l =>
+          `<option value="${esc(l.id)}">${esc(p.name)}, ${esc(l.meta.split(' · ')[0])} — ${money(l.price)}</option>`).join('')}</optgroup>`).join('')}</select><button class="btn btn--ghost btn--sm" data-oadd=""${dis}>Добави</button></div>` : ''}</div>
+      <ul class="items" role="status">${t.disc ? `<li><span>Стоки</span><b>${money(t.sub)}</b></li><li class="disc"><span>Отстъпка −${esc(o.discount_percent)}%<small>кодът ${esc(o.discount_code || '')} важи за цялата поръчка</small></span><b>−${money(t.disc)}</b></li>` : ''}
+        <li><span>Тегло${dirty && o.weight_kg != null && +o.weight_kg !== t.kg ? `<small>беше ${numText(o.weight_kg)} кг</small>` : ''}</span><b>${numText(t.kg)} кг</b></li>
+        <li><span>${t.disc ? 'Стоки след отстъпката' : 'Стоки'}${dirty && +o.total !== t.total ? `<small>беше ${money(o.total)}</small>` : ''}</span><b class="sum">${money(t.total)}</b></li></ul>
+      ${off && dirty ? `<p class="demo-note">Има товарителница № ${esc(ship.number)} с наложен платеж ${money(ship.cod_amount)}. Тя няма да се промени сама.</p>` : ''}
+      <div class="actions"><button class="btn btn--primary btn--sm" data-osave="${esc(o.id)}"${!dirty || !E.items.length || E.busy ? ' disabled' : ''}>${E.busy ? 'Запазване…' : 'Запази промените'}</button>
+        <button class="btn btn--ghost btn--sm" data-ocancel${dis}>Откажи</button></div></div>`;
+  }
+  function paintItems(focus) {
+    const o = S.oe && S.orders.find(x => x.id === S.oe.id) || S.orders.find(x => x.id === S.drawerOrder), box = $('#oItems'); if (!o || !box) return;
+    const pick = $('#oePick'), keep = pick ? pick.value : '';
+    box.innerHTML = itemsBox(o);
+    if (keep && $('#oePick')) $('#oePick').value = keep;
+    const el = focus && $(focus, box); if (el) (el.disabled ? $('[data-osave]', box) || el : el).focus({ preventScroll: true });
+  }
+  function editItems(id) {
+    const o = S.orders.find(x => x.id === id); if (!o) return;
+    S.oe = { id: id, items: JSON.parse(JSON.stringify(o.items || [])), was: JSON.stringify(o.items || []), busy: false };
+    paintItems('[data-oadd]');
+  }
+  function addItem(id) {
+    const E = S.oe, pick = $('#oePick'); if (!E) return;
+    const l = E.cat[id || (pick && pick.value) || '']; if (!l) return toast('Изберете сорт и количество');
+    const same = E.items.find(i => i.id === l.id && +i.price === l.price);
+    if (same) same.qty = +same.qty + 1; else E.items.push(Object.assign({}, l));
+    if (!id && pick) pick.value = '';
+    paintItems(id ? '[data-oadd="' + id + '"]' : '#oePick');
+  }
+  function saveItems(id) {
+    const E = S.oe, o = S.orders.find(x => x.id === id); if (!E || !o || E.busy || !E.items.length) return;
+    const t = editSums(o, E.items), one = () => D.select('orders', { filters: [['id', 'eq', id]] }).then(r => { if (!r[0]) throw new Error('поръчката вече не съществува.'); return r[0]; });
+    const patch = { items: E.items, subtotal: t.sub, discount_amount: o.discount_percent ? t.disc : null, total: t.total, weight_kg: t.kg };
+    if (D.mode === 'demo') Object.assign(patch, { items_before: o.items_before || o.items, edited_at: new Date().toISOString() });     /* в базата ги попълва тригерът */
+    const show = (fresh, msg) => {
+      patchLocal(S.orders, id, fresh); S.oe = null;
+      if (S.lb && S.lb.orderId === id) { lbRead(); Object.assign(S.lb, { cod: +fresh.total || 0, weight: fresh.weight_kg || 1, quote: null, err: '' }); lbPaint(); }     /* новата товарителница тръгва с новата сума и тегло */
+      const w = window.scrollY, y = panel.scrollTop, open = S.drawerOrder === id; renderQuiet(); window.scrollTo(0, w);
+      if (open) { orderDrawer(id); panel.scrollTop = y; }
+      toast(msg);
+    };
+    E.busy = true; paintItems();
+    guard(one().then(now => {
+      if (JSON.stringify(now.items || []) !== E.was) return show(now, 'Поръчката е сменена от друго устройство — ето я, пробвайте пак');
+      return D.update('orders', id, patch).then(one).then(fresh => show(fresh, 'Запазено: ' + money(fresh.total) + ', ' + numText(fresh.weight_kg) + ' кг'));
+    })).catch(() => { if (S.oe === E) { E.busy = false; paintItems(); } });
+  }
+
   function orderDrawer(id) {
     const o = S.orders.find(x => x.id === id); if (!o) return;
     if (!S.lb || S.lb.orderId !== o.id) lbInit(o); else lbRead();
+    if (S.oe && S.oe.id !== o.id) S.oe = null;
     openDrawer(`<div class="drawer__head"><div><h2>Поръчка ${esc(o.code)}</h2><span class="note">${esc(fmtDT(o.created_at))}</span></div><button class="drawer__close" data-close-drawer aria-label="Затвори">✕</button></div>
       <div>${badge(ORDER_ST, o.status)}</div>
       ${isGiftOrder(o) ? `<div class="field shipdate">🎁 Дата за изпращане, уговорена с клиента ${o.ship_date ? giftShipBadge(o) : ''}
@@ -1786,12 +1887,7 @@
         <dt>Доставка</dt><dd>${esc(shipText(o))}</dd>${o.note ? `<dt>Бележка</dt><dd>${esc(o.note)}</dd>` : ''}
         <dt>Пратено</dt><dd id="oSent">${sentText(o)}</dd></dl>
       ${contactBtns(o.phone, o.email)}
-      <ul class="items">${(o.items || []).map(i => `<li><span>${esc(i.name)}<small>${esc(i.meta || '')} × ${esc(i.qty)}</small></span><b>${money((+i.price || 0) * (+i.qty || 1))}</b></li>`).join('')}
-        ${o.discount_code ? `<li><span>Стоки</span><b>${money(o.subtotal)}</b></li>
-        <li class="disc"><span>Отстъпка −${esc(o.discount_percent)}%<small>код <button class="linkbtn mono" data-go="codes">${esc(o.discount_code)}</button></small></span><b>−${money(o.discount_amount)}</b></li>
-        <li><span>Стоки след отстъпката</span><b>${money(o.total)}</b></li>` : `<li><span>Стоки</span><b>${money(o.total)}</b></li>`}
-        ${o.delivery_price ? `<li><span>Доставка</span><b>${money(o.delivery_price)}</b></li>` : ''}
-        <li><span>Общо</span><b class="sum">${money((+o.total || 0) + (+o.delivery_price || 0))}</b></li></ul>
+      <div class="oitems" id="oItems">${itemsBox(o)}</div>
       <section class="ships" id="shipSec">${shipSection(o)}</section>
       ${orderRevs(o)}
       ${o.status !== 'cancelled' ? `<div class="field">Отзив от клиента<div class="actions"><button class="btn btn--ghost btn--sm" data-rvlink="${esc(o.id)}">Линк за отзив</button></div></div><div id="rvLinks"></div>` : ''}
@@ -1982,6 +2078,9 @@
     const ev = (s.events || []).slice().reverse();
     const row = e => `<li><time>${esc(e.time ? fmtDT(e.time) : '')}</time><span>${esc(e.text)}</span>${e.place ? `<small>${esc(e.place)}</small>` : ''}</li>`;
     const canCancel = !s.cancelled_at && !s.final && !s.delivered_at;
+    const o = S.orders.find(x => x.id === s.order_id), cod = +s.cod_amount || 0, diff = o && cod && !s.manual && !s.cancelled_at && s.env !== 'demo' ? Math.round((cod - (+o.total || 0)) * 100) / 100 : 0;
+    const warn = diff < 0 && canCancel ? `Поръчката вече е ${money(o.total)}, а товарителницата е за ${money(cod)}. Ако пратката още не е предадена, анулирайте я и направете нова — сумата и теглото ще са попълнени.`
+      : diff > 0 ? `Наложеният платеж е с ${money(diff)} повече от поръчката. Ако в кашона има и друг продукт, добавете го горе в поръчката, за да влезе в статистиката.` : '';
     return `<article class="ship${s.cancelled_at ? ' ship--off' : ''}${s.env === 'demo' ? ' ship--demo' : ''}">
       <div class="ship__head">${logo(s.courier)}<span class="ship__num"><b class="mono">${esc(s.number)}</b><span class="note">създадена ${esc(fmtDT(s.created_at))}</span></span>${shipBadge(s)}</div>
       ${s.env === 'demo' ? '<p class="note"><b>Пробна товарителница</b> от тестовата система на Еконт — не е истинска пратка.</p>' : ''}
@@ -1991,6 +2090,7 @@
         ${s.weight_kg ? `<dt>Тегло</dt><dd>${esc(String(+s.weight_kg).replace('.', ','))} кг${s.packs > 1 ? ', ' + esc(s.packs) + ' пакета' : ''}</dd>` : ''}
         ${s.delivered_at ? `<dt>Доставена</dt><dd>${esc(fmtDT(s.delivered_at))}</dd>` : s.expected_at && !s.final ? `<dt>Очаквана</dt><dd>${esc(fmtDate(s.expected_at))}</dd>` : ''}
         ${s.tracked_at && !s.manual ? `<dt>Проверено</dt><dd class="note">${esc(fmtDT(s.tracked_at))}</dd>` : ''}</dl>
+      ${warn ? `<p class="demo-note">${warn}</p>` : ''}
       ${ev.length ? `<ol class="tl">${ev.slice(0, 4).map(row).join('')}</ol>${ev.length > 4 ? `<details class="tlmore"><summary>Още ${ev.length - 4} събития</summary><ol class="tl">${ev.slice(4).map(row).join('')}</ol></details>` : ''}` : ''}
       <div class="actions">
         ${s.manual || s.cancelled_at ? '' : s.courier === 'econt' && s.pdf_url ? `<a class="btn btn--primary btn--sm" href="${esc(econtPdf(s.pdf_url))}" data-epdf="${esc(s.pdf_url)}" target="_blank" rel="noopener">Етикет (PDF)</a>` : s.courier !== 'econt' ? `<button class="btn btn--primary btn--sm" data-spdf="${esc(s.id)}">Етикет (PDF)</button>` : ''}
@@ -2058,6 +2158,7 @@
       return guard(call('manual', { order_id: o.id, courier: courier, number: number }))
         .then(() => { toast('Номерът е записан'); return reloadShips(); }).catch(() => {});
     }
+    if (S.oe && S.oe.id === o.id && oeDirty()) { L.err = 'Първо запазете промените в продуктите — сумата и теглото ще се обновят.'; return lbPaint(); }
     if (L.to === 'office' && !L.office) { L.err = 'Изберете офис или автомат.'; return lbPaint(); }
     if (L.to === 'address' && (!L.city || !L.address)) { L.err = 'Въведете населено място и адрес.'; return lbPaint(); }
     if (kind === 'create') {
@@ -2473,9 +2574,10 @@
   function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
 
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-view],[data-go],[data-range],[data-order],[data-sub],[data-close-drawer],[data-ofilter],[data-csv],[data-xlsx],[data-ics],[data-cal],[data-deliver],[data-ostatus],[data-onote],[data-oship],[data-odel],[data-sstatus],[data-ssave],[data-sdel],[data-msgread],[data-msgdel],[data-push],[data-install],[data-product],[data-pnew],[data-psave],[data-pdel],[data-plan],[data-plnew],[data-plsave],[data-pldel],[data-bnsave],[data-otab],[data-oper],[data-ocalled],[data-ochecked],[data-rvf],[data-rvsrc],[data-rvst],[data-rvreply],[data-rvdel],[data-rvlink],[data-rvcopy],[data-rvsent],[data-cf],[data-cgen],[data-ccopy],[data-ccopyall],[data-ctoggle],[data-cedit],[data-csave],[data-cdel],[data-cxlsx],[data-rvsetsave],[data-xmsave],[data-mtab],[data-mswitch],[data-mprev],[data-mlog],[data-mkind],[data-mmore],[data-mthanks],[data-mesave],[data-meprev],[data-mereset],[data-moptdel]');
+    const t = e.target.closest('[data-view],[data-go],[data-range],[data-order],[data-sub],[data-close-drawer],[data-ofilter],[data-csv],[data-xlsx],[data-ics],[data-cal],[data-deliver],[data-ostatus],[data-onote],[data-oship],[data-odel],[data-oedit],[data-oadd],[data-oq],[data-orm],[data-osave],[data-ocancel],[data-sstatus],[data-ssave],[data-sdel],[data-msgread],[data-msgdel],[data-push],[data-install],[data-product],[data-pnew],[data-psave],[data-pdel],[data-plan],[data-plnew],[data-plsave],[data-pldel],[data-bnsave],[data-otab],[data-oper],[data-ocalled],[data-ochecked],[data-rvf],[data-rvsrc],[data-rvst],[data-rvreply],[data-rvdel],[data-rvlink],[data-rvcopy],[data-rvsent],[data-cf],[data-cgen],[data-ccopy],[data-ccopyall],[data-ctoggle],[data-cedit],[data-csave],[data-cdel],[data-cxlsx],[data-rvsetsave],[data-xmsave],[data-mtab],[data-mswitch],[data-mprev],[data-mlog],[data-mkind],[data-mmore],[data-mthanks],[data-mesave],[data-meprev],[data-mereset],[data-moptdel]');
     if (!t) return;
     const ds = t.dataset;
+    if ((ds.go || 'closeDrawer' in ds || (ds.order && S.oe && ds.order !== S.oe.id)) && !oeLeave()) return;
     if (ds.view || ds.go) { if (ds.go) closeDrawer(); if ('rvall' in ds) { S.revFilter = 'all'; S.revSrc = 'all'; } if ('gifttab' in ds) S.orderTab = 'gift'; S.view = ds.view || ds.go; try { history.replaceState(null, '', '#' + S.view); } catch (err) {} render(); window.scrollTo(0, 0); }
     else if (ds.push) ({ on: pushOn, off: pushOff, test: pushTest })[ds.push]();
     else if ('install' in ds) { if (installEvt) { installEvt.prompt(); installEvt = null; } }
@@ -2509,6 +2611,12 @@
       const patch = { ship_date: v || null, ship_reminded_on: null };
       guard(D.update('orders', ds.oship, patch)).then(() => { patchLocal(S.orders, ds.oship, patch); render(); orderDrawer(ds.oship); toast(v ? 'Датата е запазена — ще напомня предния ден' : 'Датата е махната'); });
     }
+    else if (ds.oedit) editItems(ds.oedit);
+    else if ('oadd' in ds) addItem(ds.oadd);
+    else if (ds.oq) { const p = ds.oq.split('|'), it = S.oe && S.oe.items[+p[0]]; if (it) { it.qty = Math.min(999, Math.max(1, (+it.qty || 1) + (+p[1]))); paintItems('[data-oq="' + ds.oq + '"]'); } }
+    else if (ds.orm) { if (S.oe) { S.oe.items.splice(+ds.orm, 1); paintItems('[data-oadd]'); } }
+    else if (ds.osave) saveItems(ds.osave);
+    else if ('ocancel' in ds) { S.oe = null; paintItems('[data-oedit]'); }
     else if (ds.onote) { const v = $('#oNote').value; guard(D.update('orders', ds.onote, { admin_note: v })).then(() => { patchLocal(S.orders, ds.onote, { admin_note: v }); toast('Бележката е запазена'); }); }
     else if (ds.odel) { if (confirm('Да изтрия ли тази поръчка завинаги? Това не може да се върне.')) guard(D.remove('orders', ds.odel)).then(() => { S.orders = S.orders.filter(o => o.id !== ds.odel); closeDrawer(); render(); toast('Поръчката е изтрита'); }); }
     else if (ds.sstatus) guard(D.update('subscriptions', ds.id, { status: ds.sstatus })).then(() => { patchLocal(S.subs, ds.id, { status: ds.sstatus }); render(); subDrawer(ds.id); toast('Статусът е сменен'); });
@@ -2561,7 +2669,7 @@
     else if (ds.moptdel) { const x = S.optouts.find(v => v.id === ds.moptdel); if (x && confirm('Да махна ли ' + x.email + ' от отписаните? Клиентът пак ще може да получава покани и отстъпки.')) guard(D.remove('email_optouts', x.id)).then(() => { S.optouts = S.optouts.filter(v => v.id !== x.id); render(); loadMail(true); toast('Адресът е махнат от отписаните'); }); }
   });
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') closeDrawer();
+    if (e.key === 'Escape' && oeLeave()) closeDrawer();
     if (e.key === 'Enter' && e.target.matches && e.target.matches('tr.rowlink')) e.target.click();
   });
   document.addEventListener('change', e => {

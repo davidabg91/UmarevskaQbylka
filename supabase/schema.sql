@@ -983,3 +983,46 @@ select cron.schedule('holiday-emails', '10,25,40,55 7-17 * * *', $job$
     timeout_milliseconds := 120000
   );
 $job$);
+
+-- ============================================================================
+--  Промяна на продуктите в поръчка от админ панела (клиентът добавя нещо по телефона)
+--  items_before — какво е поръчал клиентът първоначално (записва се само при първата промяна)
+--  edited_at    — кога собственикът е сменил продуктите за последно
+--  Сумата, отстъпката по кода и общото се смятат тук, а не в браузъра.
+-- ============================================================================
+alter table public.orders
+  add column if not exists items_before jsonb,
+  add column if not exists edited_at    timestamptz;
+
+create or replace function public.um_order_items_edit()
+returns trigger language plpgsql set search_path = public as $$
+declare sub numeric;
+begin
+  new.items_before := old.items_before; new.edited_at := old.edited_at;     -- служебни: попълват се само тук
+  if new.items is not distinct from old.items then return new; end if;
+  if jsonb_typeof(new.items) is distinct from 'array' or jsonb_array_length(new.items) not between 1 and 60 then
+    raise exception 'В поръчката трябва да има поне един продукт.' using errcode = 'P0001';
+  end if;
+  if exists (select 1 from jsonb_array_elements(new.items) i
+              where coalesce(i->>'name', '') = '' or coalesce(i->>'qty', '') !~ '^[1-9][0-9]{0,3}$'
+                 or coalesce(i->>'price', '') !~ '^[0-9]{1,5}([.][0-9]{1,4})?$') then
+    raise exception 'Невалиден продукт, брой или цена в поръчката.' using errcode = 'P0001';
+  end if;
+  select sum((i->>'qty')::numeric * (i->>'price')::numeric) into sub from jsonb_array_elements(new.items) i;
+  new.subtotal := round(sub, 2);
+  if new.discount_percent is not null then new.discount_amount := round(new.subtotal * new.discount_percent / 100.0, 2); end if;
+  new.total := new.subtotal - coalesce(new.discount_amount, 0);
+  new.items_before := coalesce(old.items_before, old.items);
+  new.edited_at := now();
+  return new;
+end $$;
+revoke all on function public.um_order_items_edit() from public, anon, authenticated;
+create or replace trigger um_order_items_edit before update of items, items_before, edited_at on public.orders
+  for each row execute function public.um_order_items_edit();
+
+-- поръчките от сайта не могат да идват с попълнени служебни полета
+alter policy "public insert orders" on public.orders
+  with check (status = 'new' and admin_note is null and notified_at is null and emailed_at is null
+    and done_at is null and review_token is null and review_invited_at is null
+    and review_shared_at is null and review_shared_via is null
+    and items_before is null and edited_at is null);
