@@ -16,20 +16,18 @@
 //   link   { order_id }        (само собственикът)     → личният линк за отзив към поръчката
 //   invite {}                  (по график, веднъж на ден) → имейл с покана 2 дни след доставката
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { esc as escH, h1, h2, kicker, layout, p as para, panel, small, stars, steps, textFooter, voucher, colors as K, fonts as F } from "../_shared/mail.ts";
+import { imgOf, nameOf, renderInvite, renderVoucher } from "../_shared/t-reviews.ts";
+import { deliver, mailOn, mailSettings, normEmail, okEmail, optouts } from "../_shared/outbox.ts";
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
 const SITE = "https://umarevska-yabalka.com/";
 const API_KEY = Deno.env.get("RESEND_API_KEY") ?? "";
-const FROM = Deno.env.get("MAIL_FROM") || "Умаревска Ябълка <porachki@umarevska-yabalka.com>";
-const REPLY_TO = Deno.env.get("MAIL_REPLY_TO") || "";
 const PER_IP_HOUR = 10;          // проверки по телефон от един адрес за час
 const ALL_HOUR = 150;            // общо за час — предпазител
 const INVITE_AFTER_DAYS = 2;     // покана 2 дни след като поръчката е „Завършена“
 const INVITE_UNTIL_DAYS = 20;    // по-стари не се канят
-const OPT_OUT = Deno.env.get("MAIL_OPT_OUT") || "kaloyan2992@gmail.com";   // същият адрес като в Политиката за поверителност
 /* ваучер за отзив: включва се/изключва и процентът се сменя от админ панела (site_settings → review_voucher) */
 async function voucherSetting() {
   const { data } = await sb.from("site_settings").select("value").eq("key", "review_voucher").maybeSingle();
@@ -47,7 +45,6 @@ const json = (body: unknown, status = 200) =>
 const cut = (s: unknown, n: number) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 const esc = (s: unknown) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
-const okEmail = (e: unknown) => /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]{2,}$/.test(String(e ?? ""));
 
 class Bad extends Error {}
 const bad = (m: string): never => { throw new Bad(m); };
@@ -68,7 +65,6 @@ function shortName(full: unknown) {
   if (!w.length) return "Клиент";
   return cut(w[0], 40) + (w[1] ? " " + w[1][0].toUpperCase() + "." : "");
 }
-const nameOf = (p: any) => (p.category === "variety" ? "Ябълки " + p.name : p.name);
 /* дали артикулът от поръчката е този продукт (по номера в кошницата или по името) */
 function itemIs(i: any, p: any) {
   if (String(i?.id ?? "").includes(String(p.id))) return true;
@@ -175,13 +171,6 @@ async function pageUrl(pid: string) {
   const f = (await pages()).find((x) => String(x.id) === pid)?.file;
   return SITE + (f || "produkt.html?id=" + encodeURIComponent(pid));
 }
-/* снимката на продукта за имейла — JPEG копието в сайта (img/p/), както и за споделяне */
-const MIRROR = /\/storage\/v1\/object\/public\/[\w-]+\/([\w.-]+)\.(?:jpe?g|png|webp)$/i;
-function imgOf(p: any) {
-  const m = MIRROR.exec(p.image_url || "");
-  if (m) return SITE + "img/p/" + m[1] + ".jpg";
-  return /^https?:/i.test(p.image_url || "") ? p.image_url : SITE + "img/apples.jpg";
-}
 /* продуктите в поръчката, които още се продават, с линк за отзив към всеки */
 async function orderLinks(o: any) {
   const { data: prods } = await sb.from("products").select("id, name, category, image_url").eq("active", true);
@@ -227,55 +216,19 @@ async function reviewCode(orderId: string, reviewId?: string) {
   }
   return null;
 }
-async function sendVoucher(o: any, vc: any) {
-  const first = String(o.customer_name ?? "").trim().split(/\s+/)[0] || "";
-  const shop = SITE + "?kod=" + encodeURIComponent(vc.code) + "#shop";
-  const WHY = "Получавате това писмо, защото оставихте отзив за поръчка от umarevska-yabalka.com.";
-  const body = kicker("Благодарим за отзива")
-    + h1("Благодарим" + (first ? ", " + escH(first) : "") + "!")
-    + para("Отзивът ви е получен — ще го публикуваме след кратка проверка. Както обещахме, ето вашия код за <strong>" + vc.percent + "% отстъпка</strong> за следващата поръчка:")
-    + voucher(vc.code, vc.percent, shop)
-    + h2("Как да използвате кода")
-    + steps([
-      "Натиснете „Пазарувайте с отстъпката“ — кодът се запазва и ще се приложи сам. Или отворете <a href=\"" + SITE + "\" style=\"color:" + K.green + ";font-weight:bold\">umarevska-yabalka.com</a> и добавете продукти в кошницата.",
-      "Във формата за поръчка натиснете „Имате код за отстъпка?“, въведете кода и натиснете „Приложи“.",
-      "Отстъпката се приспада веднага от цената на продуктите — виждате новата сума преди да поръчате.",
-    ])
-    + panel(`<strong style="color:${K.ink}">Условия:</strong> кодът важи за една поръчка, отстъпката е от цената на продуктите (без доставката) и не се комбинира с друг код.`)
-    + small("Въпрос? Обадете се на 089 679 9117 — с удоволствие ще помогнем.");
-  const html = layout({ title: "Вашият код за " + vc.percent + "% отстъпка", preheader: "Благодарим за отзива! Вашият код: " + vc.code + " — " + vc.percent + "% отстъпка за следващата поръчка.", body, why: WHY });
-  const text = [
-    "Благодарим" + (first ? ", " + first : "") + "!", "",
-    "Отзивът ви е получен — ще го публикуваме след кратка проверка.",
-    "Ето вашия код за " + vc.percent + "% отстъпка за следващата поръчка:", "",
-    "    " + vc.code, "",
-    "Как да го използвате:",
-    "1. Отворете " + shop + " — кодът ще се приложи сам. Или добавете продукти в кошницата на " + SITE + ".",
-    "2. Във формата за поръчка натиснете „Имате код за отстъпка?“, въведете кода и натиснете „Приложи“.",
-    "3. Отстъпката се приспада от цената на продуктите.", "",
-    "Кодът важи за една поръчка, отстъпката е от цената на продуктите (без доставката).",
-  ].join("\n") + textFooter(WHY);
-  const res = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: { "Authorization": "Bearer " + API_KEY, "Content-Type": "application/json", "Idempotency-Key": "review-voucher-" + vc.id },
-    body: JSON.stringify({ from: FROM, to: [o.email], subject: "Вашият код за " + vc.percent + "% отстъпка — благодарим за отзива", html, text, ...(REPLY_TO ? { reply_to: REPLY_TO } : {}) }),
-  });
-  if (!res.ok) await res.body?.cancel();
-  return res.ok;
-}
 /* след отзив: кодът (нов или вече даден) + имейл, ако поръчката има имейл и още не е пращан */
 async function voucherFor(orderId: string, reviewId?: string) {
   const vc = await reviewCode(orderId, reviewId);
   if (!vc) return null;
   let emailed = !!vc.emailed_at;
-  if (!emailed && !vc.used_at && API_KEY) {
+  if (!emailed && !vc.used_at && API_KEY && await mailOn(sb, "voucher")) {
     const { data: o } = await sb.from("orders").select("email, customer_name").eq("id", orderId).maybeSingle();
     if (o && okEmail(o.email)) {
       /* маркира преди пращане, за да не тръгнат две писма при двоен клик */
       const { data: mine } = await sb.from("discount_codes").update({ emailed_at: new Date().toISOString() }).eq("id", vc.id).is("emailed_at", null).select("id");
       if (mine?.length) {
         let ok = false;
-        try { ok = await sendVoucher(o, vc); } catch (_e) { ok = false; }
+        try { ok = await deliver(sb, { kind: "voucher", to: o.email, name: o.customer_name, order_id: orderId, code_id: vc.id, key: "review-voucher-" + vc.id, ...renderVoucher(o, vc) }); } catch (_e) { ok = false; }
         if (ok) emailed = true;
         else await sb.from("discount_codes").update({ emailed_at: null }).eq("id", vc.id);
       }
@@ -359,6 +312,8 @@ const ACTIONS: Record<string, (x: Ctx) => Promise<unknown>> = {
     /* веднъж на ден: следите от проверките по телефон се пазят до 7 дни (Политиката за поверителност) */
     await sb.from("review_attempts").delete().lt("at", new Date(Date.now() - 7 * 86400000).toISOString());
     if (!API_KEY) return { skipped: "no-key" };
+    const mail = await mailSettings(sb);
+    if (!mail.invite.enabled) return { skipped: "off" };   // спряно от панела → „Имейли“
     const now = Date.now();
     const { data: due } = await sb.from("orders").select("id")
       .eq("status", "done").is("review_invited_at", null).not("email", "is", null)
@@ -366,14 +321,15 @@ const ACTIONS: Record<string, (x: Ctx) => Promise<unknown>> = {
       .gte("done_at", new Date(now - INVITE_UNTIL_DAYS * 86400000).toISOString())
       .order("done_at").limit(25);
     if (!due?.length) return { sent: 0 };
-    const vset = await voucherSetting();
+    const vset = { ...await voucherSetting(), mailed: mail.voucher.enabled };
+    const noMail = await optouts(sb);
     /* маркира ги; връща само маркираните от това извикване */
     const { data: mine } = await sb.from("orders").update({ review_invited_at: new Date().toISOString() })
       .in("id", due.map((r: any) => r.id)).is("review_invited_at", null)
       .select("id, code, customer_name, email, items, review_token");
     let sent = 0, skipped = 0;
     for (const o of mine ?? []) {
-      if (!okEmail(o.email)) { skipped++; continue; }
+      if (!okEmail(o.email) || noMail.has(normEmail(o.email))) { skipped++; continue; }
       await ensureToken(o);
       const links = await orderLinks(o);
       if (!links.length) { skipped++; continue; }
@@ -381,59 +337,13 @@ const ACTIONS: Record<string, (x: Ctx) => Promise<unknown>> = {
       const left = links.filter((l) => !(done ?? []).some((r: any) => r.product_id === l.product_id));
       if (!left.length) { skipped++; continue; }
       let ok = false;
-      try { ok = await sendInvite(o, left, vset); } catch (_e) { ok = false; }
+      try { ok = await deliver(sb, { kind: "invite", to: o.email, name: o.customer_name, order_id: o.id, key: "review-invite-" + o.id, ...renderInvite(o, left, vset) }); } catch (_e) { ok = false; }
       if (ok) sent++;
       else await sb.from("orders").update({ review_invited_at: null }).eq("id", o.id);   // пак утре
     }
     return { sent, skipped };
   },
 };
-
-async function sendInvite(o: any, links: { name: string; url: string; img?: string }[], vset = { enabled: false, percent: 5 }) {
-  const pc = vset.percent;
-  const first = String(o.customer_name ?? "").trim().split(/\s+/)[0] || "";
-  const WHY = "Получавате това писмо еднократно, защото поръчахте от umarevska-yabalka.com. Не искате покани за отзив? Пишете ни на "
-    + `<a href="mailto:${OPT_OUT}" style="color:#8a8077">${OPT_OUT}</a>.`;
-  const card = (l: { name: string; url: string; img?: string }) => `
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 12px"><tr>
-      <td bgcolor="${K.soft}" style="background:${K.soft};border:1px solid ${K.line};border-radius:14px;padding:12px">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-          <td width="76" valign="middle"><a href="${escH(l.url)}"><img src="${escH(l.img || SITE + "img/apples.jpg")}" width="64" height="64" alt=""
-            style="display:block;width:64px;height:64px;border-radius:10px;object-fit:cover;border:0"></a></td>
-          <td valign="middle" style="font-family:${F.SANS}">
-            <a href="${escH(l.url)}" style="font-family:${F.SERIF};font-size:17px;font-weight:bold;color:${K.deep};text-decoration:none">${escH(l.name)}</a><br>
-            <a href="${escH(l.url)}" style="text-decoration:none">${stars()}</a></td>
-          <td align="right" valign="middle" style="padding-left:8px">
-            <table role="presentation" cellpadding="0" cellspacing="0"><tr><td bgcolor="${K.red}" style="background:${K.red};border-radius:999px">
-              <a href="${escH(l.url)}" style="display:inline-block;padding:10px 16px;font-family:${F.SANS};font-size:14px;font-weight:bold;color:#ffffff;text-decoration:none;white-space:nowrap">Оценете</a></td></tr></table></td>
-        </tr></table></td></tr></table>`;
-  const body = kicker("Вашето мнение")
-    + h1("Как ви се стори поръчката" + (first ? ", " + escH(first) : "") + "?")
-    + para(`Надяваме се поръчка <strong style="color:${K.ink}">${escH(o.code)}</strong> да ви е харесала. Ще се радваме на кратък отзив — помага на другите купувачи да изберат и на нас да ставаме по-добри. Отнема минута.`)
-    + (vset.enabled ? panel(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-        <td width="58" valign="middle"><div style="width:46px;height:46px;line-height:46px;border-radius:23px;background:${K.gold};text-align:center;font-family:${F.SERIF};font-size:17px;font-weight:bold;color:${K.ink}">${pc}%</div></td>
-        <td valign="middle" style="font-family:${F.SANS};font-size:14px;line-height:1.5;color:${K.text}"><strong style="color:${K.ink};font-size:15px">${pc}% отстъпка за отзива ви</strong><br>
-          След като оставите отзив, веднага получавате код за ${pc}% отстъпка за следващата поръчка — на екрана и по имейл. Важи за всеки отзив, независимо от оценката.</td></tr></table>`) : "")
-    + links.map(card).join("")
-    + (links.length === 1 ? "" : small("Можете да оцените всеки продукт поотделно."))
-    + `<div style="height:6px;line-height:6px;font-size:0">&nbsp;</div>`
-    + small(`<strong style="color:${K.green}">✓ Потвърдена покупка.</strong> Линкът е личен — с него отзивът ви се отбелязва като потвърдена покупка, без да въвеждате телефон. Публикуваме всички отзиви, добри и лоши, след кратка проверка.`);
-  const html = layout({ title: "Как ви се стори поръчката?", preheader: "Оценете " + links.map((l) => l.name).join(", ") + (vset.enabled ? " и вземете код за " + pc + "% отстъпка" : "") + " — отнема минута.", body, why: WHY });
-  const text = [
-    "Как ви се стори поръчката" + (first ? ", " + first : "") + "?", "",
-    "Надяваме се поръчка " + o.code + " да ви е харесала. Ще се радваме на кратък отзив:", "",
-    ...(vset.enabled ? [pc + "% отстъпка за отзива: след като оставите отзив, веднага получавате код за " + pc + "% отстъпка за следващата поръчка (на екрана и по имейл). Важи за всеки отзив, независимо от оценката.", ""] : []),
-    ...links.map((l) => l.name + ": " + l.url), "",
-    "Линкът е личен — с него отзивът се отбелязва като „Потвърдена покупка“.",
-  ].join("\n") + textFooter("Получавате това писмо еднократно. Не искате покани за отзив? Пишете ни на " + OPT_OUT + ".");
-  const res = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: { "Authorization": "Bearer " + API_KEY, "Content-Type": "application/json", "Idempotency-Key": "review-invite-" + o.id },
-    body: JSON.stringify({ from: FROM, to: [o.email], subject: (vset.enabled ? "Как ви се стори поръчката? Оценете я и вземете " + pc + "% отстъпка" : "Как ви се стори поръчката?") + " (поръчка " + o.code + ")", html, text, ...(REPLY_TO ? { reply_to: REPLY_TO } : {}) }),
-  });
-  if (!res.ok) await res.body?.cancel();
-  return res.ok;
-}
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });

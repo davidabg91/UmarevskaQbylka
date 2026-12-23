@@ -742,3 +742,118 @@ select cron.schedule('ship-reminders', '0 6,16 * * *', $job$
     timeout_milliseconds := 20000
   );
 $job$);
+
+-- ============================================================================
+--  Имейли до клиентите: включване и спиране, дневник на изпратените, отписани адреси
+--  и благодарствено писмо с ваучер (табът „Имейли“ в панела)
+--  Видове: order (потвърждение на поръчка), withdrawal (отказ от договор), invite (покана за отзив),
+--          voucher (код за оставен отзив), thanks (благодарност + ваучер, ако клиентът отдавна не е поръчвал).
+-- ============================================================================
+create table if not exists public.email_settings (
+  kind       text primary key check (kind in ('order', 'withdrawal', 'invite', 'voucher', 'thanks')),
+  enabled    boolean not null default true,
+  options    jsonb not null default '{}',                                  -- thanks: {percent, days}
+  updated_at timestamptz not null default now()
+);
+insert into public.email_settings (kind, enabled, options) values
+  ('order', true, '{}'), ('withdrawal', true, '{}'), ('invite', true, '{}'), ('voucher', true, '{}'),
+  ('thanks', false, '{"percent": 5, "days": 30}')                          -- пуска го собственикът от панела
+  on conflict (kind) do nothing;
+
+-- всяко писмо, което функциите са пратили (или не са успели). Изтрие ли се поръчката, изтриват се и записите за нея.
+create table if not exists public.email_log (
+  id          uuid primary key default gen_random_uuid(),                  -- ползва се и в линка за отписване
+  created_at  timestamptz not null default now(),
+  kind        text not null check (kind in ('order', 'withdrawal', 'invite', 'voucher', 'thanks')),
+  email       text not null check (char_length(email) <= 320),
+  name        text,
+  subject     text,
+  order_id    uuid references public.orders (id) on delete cascade,
+  message_id  uuid references public.messages (id) on delete cascade,
+  code_id     uuid references public.discount_codes (id) on delete set null,
+  status      text not null default 'sending' check (status in ('sending', 'sent', 'failed')),
+  error       text check (char_length(error) <= 400),
+  resend_id   text,
+  restored    boolean not null default false                               -- от преди дневника, възстановено от поръчките
+);
+create index if not exists email_log_kind_idx  on public.email_log (kind, created_at desc);
+create index if not exists email_log_order_idx on public.email_log (order_id);
+create index if not exists email_log_email_idx on public.email_log (lower(email));
+
+-- адреси, които не искат покани за отзив и писма с отстъпки (потвържденията за поръчка се пращат и на тях)
+create table if not exists public.email_optouts (
+  id          uuid primary key default gen_random_uuid(),
+  created_at  timestamptz not null default now(),
+  email       text not null unique check (email = lower(btrim(email)) and char_length(email) between 5 and 320),
+  source      text not null default 'admin' check (source in ('link', 'admin'))
+);
+
+alter table public.email_settings enable row level security;
+alter table public.email_log      enable row level security;
+alter table public.email_optouts  enable row level security;
+revoke all on public.email_settings, public.email_log, public.email_optouts from anon, authenticated;
+grant select, insert, update on public.email_settings to authenticated;
+grant select on public.email_log to authenticated;
+grant select, insert, delete on public.email_optouts to authenticated;
+drop policy if exists "admin all email_settings" on public.email_settings;
+create policy "admin all email_settings" on public.email_settings for all to authenticated using (public.is_admin()) with check (public.is_admin());
+drop policy if exists "admin read email_log" on public.email_log;
+create policy "admin read email_log" on public.email_log for select to authenticated using (public.is_admin());
+drop policy if exists "admin all email_optouts" on public.email_optouts;
+create policy "admin all email_optouts" on public.email_optouts for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
+-- кодовете от благодарственото писмо
+alter table public.discount_codes drop constraint if exists discount_codes_source_check;
+alter table public.discount_codes add constraint discount_codes_source_check check (source in ('admin', 'review', 'thanks'));
+create unique index if not exists discount_codes_thanks_order on public.discount_codes (order_id) where source = 'thanks';
+
+-- Кой получава благодарственото писмо: одобрен отзив с 5 звезди и p_days дни без нова поръчка.
+-- Един клиент = същият телефон ИЛИ същият имейл. Връща и тези, на които срокът още тече (due_at в бъдещето).
+-- Не влизат: вече получили такъв ваучер (праща се веднъж на клиент), отписани, с чакаща поръчка, с абонамент,
+-- без имейл и такива, при които изпращането е пропаднало 3 пъти.
+create or replace function public.um_thanks_candidates(p_days int default 30)
+returns table (order_id uuid, order_code text, customer_name text, email text, last_order_at timestamptz, due_at timestamptz, code_id uuid)
+language sql stable security definer set search_path = public as $$
+  with o as (
+    select x.id, x.code, x.created_at, x.status, x.customer_name, nullif(lower(btrim(x.email)), '') as em,
+           case when length(x.d) >= 9 then right(x.d, 9) end as ph
+    from (select *, regexp_replace(coalesce(phone, ''), '\D', '', 'g') as d from public.orders) x
+    where x.status <> 'cancelled'
+  ),
+  fans as (select distinct o.id, o.em, o.ph from public.reviews r join o on o.id = r.order_id where r.rating = 5 and r.status = 'approved'),
+  mine as (select f.id as fan, o.* from fans f join o on o.ph = f.ph or o.em = f.em),
+  latest as (select distinct on (fan) fan, id, code, created_at from mine order by fan, created_at desc),
+  contact as (select distinct on (fan) fan, customer_name, em from mine where em is not null order by fan, created_at desc),
+  people as (
+    select distinct on (c.em) c.fan, l.id, l.code, c.customer_name, c.em, l.created_at
+    from latest l join contact c on c.fan = l.fan order by c.em, l.created_at desc
+  )
+  select p.id, p.code, p.customer_name, p.em, p.created_at, p.created_at + make_interval(days => p_days),
+         (select d.id from public.discount_codes d join mine m on m.id = d.order_id
+           where m.fan = p.fan and d.source = 'thanks' and d.emailed_at is null order by d.created_at desc limit 1)
+  from people p
+  where not exists (select 1 from mine m where m.fan = p.fan and m.status in ('new', 'confirmed'))
+    and not exists (select 1 from public.email_optouts u join mine m on m.em = u.email where m.fan = p.fan)
+    and not exists (select 1 from public.discount_codes d join mine m on m.id = d.order_id
+                     where m.fan = p.fan and d.source = 'thanks' and (d.emailed_at is not null or d.used_at is not null or not d.active))
+    and not exists (select 1 from public.email_log e join mine m on lower(e.email) = m.em
+                     where m.fan = p.fan and e.kind = 'thanks' and e.status = 'sent')
+    and (select count(*) from public.email_log e where lower(e.email) = p.em and e.kind = 'thanks' and e.status = 'failed') < 3
+    and not exists (select 1 from public.subscriptions s join mine m
+                      on lower(btrim(s.email)) = m.em or right(regexp_replace(coalesce(s.phone, ''), '\D', '', 'g'), 9) = m.ph
+                     where m.fan = p.fan and s.status in ('new', 'active'))
+  order by p.created_at
+$$;
+revoke all on function public.um_thanks_candidates(int) from public, anon, authenticated;
+grant execute on function public.um_thanks_candidates(int) to service_role;
+
+-- веднъж на ден (09:30 българско време през зимата); ако писмото е спряно в панела, функцията не прави нищо
+select cron.unschedule(jobid) from cron.job where jobname = 'thanks-vouchers';
+select cron.schedule('thanks-vouchers', '30 7 * * *', $job$
+  select net.http_post(
+    url := 'https://cjxmwgnxxxteoodtqjsp.supabase.co/functions/v1/emails',
+    headers := '{"Content-Type":"application/json"}'::jsonb,
+    body := '{"action":"thanks"}'::jsonb,
+    timeout_milliseconds := 60000
+  );
+$job$);
