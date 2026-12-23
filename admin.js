@@ -24,7 +24,7 @@
     gallery: 'Галерия', media: 'В медиите', blog: 'Блог', locations: 'Обекти', faq: 'Въпроси', contact: 'Контакти', footer: 'Футър', article: 'Статии от блога',
     product: 'Продуктова страница', otzivi: 'Отзиви за продукта', more: 'Вижте също' };
   const DEVICES = { mobile: 'Телефон', tablet: 'Таблет', desktop: 'Компютър' };
-  const TITLES = { home: 'Табло', orders: 'Поръчки', ships: 'Пратки', subs: 'Абонаменти', calendar: 'Доставки по абонаменти', messages: 'Запитвания', reviews: 'Отзиви', codes: 'Кодове за отстъпка', xmas: 'Коледна украса', stats: 'Статистика', carts: 'Изоставени кошници', products: 'Продукти и промоции', plans: 'Абонаментни планове' };
+  const TITLES = { home: 'Табло', orders: 'Поръчки', ships: 'Пратки', subs: 'Абонаменти', calendar: 'Доставки по абонаменти', messages: 'Запитвания', reviews: 'Отзиви', codes: 'Кодове за отстъпка', emails: 'Имейли до клиентите', xmas: 'Коледна украса', stats: 'Статистика', carts: 'Изоставени кошници', products: 'Продукти и промоции', plans: 'Абонаментни планове' };
   const COURIER = { econt: 'Еконт', speedy: 'Спиди', pigeon: 'Pigeon Express' };
   /* как и къде се получава поръчката — с думи */
   const deliveryText = o => o.delivery === 'pickup' ? 'Вземане от обект: ' + (o.pickup_place || '—')
@@ -37,7 +37,8 @@
               shipments: [], courierCfg: null, lb: null, drawerOrder: null, orderFilter: 'all', orderSearch: '', calMonth: null,
               orderTab: 'list', ostat: { preset: '30', from: '', to: '' },
               codes: [], rvSet: { enabled: true, percent: 5 }, xmas: {}, codeFilter: 'all', codeSrc: 'all', codeSearch: '', codeFresh: [],
-              codeGen: { percent: 10, n: 1, prefix: '', until: '', note: '' } };
+              codeGen: { percent: 10, n: 1, prefix: '', until: '', note: '' },
+              mailSets: [], mailLog: [], optouts: [], mailBy: {}, mailPrev: null, mailWait: null, mailErr: '', mailBusy: false, mailTab: 'types', mailKind: 'all', mailSearch: '', mailMax: 100 };
 
   /* ====================================================================== вход */
   const loginEl = $('#login'), appEl = $('#app');
@@ -85,13 +86,18 @@
       D.select('site_settings', { order: 'key.asc' }),
       D.select('shipments').catch(err => { if (err && err.auth) throw err; return []; }),
       D.select('reviews').catch(err => { if (err && err.auth) throw err; return []; }),
-      D.select('discount_codes').catch(err => { if (err && err.auth) throw err; return []; })
+      D.select('discount_codes').catch(err => { if (err && err.auth) throw err; return []; }),
+      D.select('email_settings', { order: 'kind.asc' }).catch(err => { if (err && err.auth) throw err; return []; }),
+      D.select('email_log').catch(err => { if (err && err.auth) throw err; return []; }),
+      D.select('email_optouts').catch(err => { if (err && err.auth) throw err; return []; })
     ]).then(r => {
       S.orders = r[0]; S.subs = r[1]; S.msgs = r[2]; S.deliveries = r[3]; S.events = r[4];
       S.products = r[5]; S.plans = r[6]; S.shipments = r[8] || []; S.reviews = r[9] || [];
       const bn = (r[7] || []).find(x => x.key === 'promo_banner'); S.banner = bn ? bn.value : null;
       const rvs = (r[7] || []).find(x => x.key === 'review_voucher'); S.rvSet = Object.assign({ enabled: true, percent: 5 }, rvs ? rvs.value : {});
       S.codes = r[10] || [];
+      S.mailSets = r[11] || []; S.mailLog = r[12] || []; S.optouts = r[13] || []; S.mailPrev = null;
+      S.mailBy = {}; S.mailLog.forEach(x => { if (x.status === 'sent' && x.order_id && (x.kind === 'voucher' || x.kind === 'thanks')) (S.mailBy[x.order_id] || (S.mailBy[x.order_id] = [])).push(x); });
       const xm = (r[7] || []).find(x => x.key === 'xmas'); S.xmas = xm && xm.value || {};
       S.stats = analyze(S.events);
       render();
@@ -388,6 +394,7 @@
     const out = [];
     if (o.emailed_at) out.push({ at: o.emailed_at, cls: '', label: '✉ Потвърждение', text: 'Имейл с потвърждение на поръчката' });
     if (o.review_invited_at) out.push({ at: o.review_invited_at, cls: ' mailmark--rv', label: '★ Покана за отзив', text: 'Имейл с покана за отзив' });
+    (S.mailBy[o.id] || []).forEach(x => out.push({ at: x.created_at, cls: ' mailmark--rv', label: x.kind === 'thanks' ? '♥ Благодарност с ваучер' : '% Ваучер за отзив', text: x.kind === 'thanks' ? 'Благодарствено писмо с ваучер' : 'Имейл с ваучер за отзива' }));
     if (o.review_shared_at) {
       const v = o.review_shared_via || 'copy';
       out.push({ at: o.review_shared_at, cls: ' mailmark--hand', label: '✆ Отзив: ' + (SHARED_VIA[v] || v),
@@ -970,6 +977,7 @@
   const endOfDay = k => { const d = parseDay(k); d.setHours(23, 59, 59, 0); return d.toISOString(); };
   const dateOnly = iso => iso ? dayKey(new Date(iso)) : '';
   const fmtD = iso => { const d = new Date(iso); return pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + '.' + d.getFullYear(); };
+  const codeFrom = c => c.source === 'review' ? 'За отзив' : c.source === 'thanks' ? 'Благодарност' : 'Създаден от вас';
   const orderById = id => id ? S.orders.find(o => o.id === id) : null;
   const orderBtn = o => o ? `<button class="linkbtn" data-order="${esc(o.id)}">${esc(o.code)}</button>` : '';
 
@@ -1015,7 +1023,7 @@
       </div>
       <div class="card"><div class="bar" style="margin-bottom:1rem">
           <div class="chips">${chips.map(c => `<button class="chip${f === c[0] ? ' active' : ''}" data-cf="${c[0]}">${esc(c[1])}<b>${num(counts[c[0]] || 0)}</b></button>`).join('')}</div>
-          <select id="codeSrc" class="search" style="flex:0 1 190px" aria-label="Източник"><option value="all"${src === 'all' ? ' selected' : ''}>Всички кодове</option><option value="admin"${src === 'admin' ? ' selected' : ''}>Създадени от вас</option><option value="review"${src === 'review' ? ' selected' : ''}>За отзив</option></select>
+          <select id="codeSrc" class="search" style="flex:0 1 190px" aria-label="Източник"><option value="all"${src === 'all' ? ' selected' : ''}>Всички кодове</option><option value="admin"${src === 'admin' ? ' selected' : ''}>Създадени от вас</option><option value="review"${src === 'review' ? ' selected' : ''}>За отзив</option><option value="thanks"${src === 'thanks' ? ' selected' : ''}>От благодарствено писмо</option></select>
           <input class="search" id="codeSearch" type="search" placeholder="Търси по код, бележка, клиент…" value="${esc(S.codeSearch)}" aria-label="Търсене в кодовете" />
           <button class="btn btn--ghost btn--sm" data-cxlsx>Свали в Excel</button>
         </div>
@@ -1028,7 +1036,7 @@
     const st = codeSt(c), from = orderById(c.order_id), used = orderById(c.used_order_id);
     return `<tr><td><span class="mono">${esc(c.code)}</span> <button class="linkbtn" data-ccopy="${esc(c.code)}" aria-label="Копирай ${esc(c.code)}">копирай</button>${c.note ? `<small>${esc(c.note)}</small>` : ''}</td>
       <td class="num"><b>−${esc(c.percent)}%</b></td>
-      <td>${c.source === 'review' ? 'За отзив' + (from ? '<small>поръчка ' + orderBtn(from) + ' · ' + esc(from.customer_name) + '</small>' : '') : 'Създаден от вас'}</td>
+      <td>${codeFrom(c)}${c.source !== 'admin' && from ? '<small>поръчка ' + orderBtn(from) + ' · ' + esc(from.customer_name) + '</small>' : ''}</td>
       <td>${esc(fmtD(c.created_at))}</td><td>${c.expires_at ? esc(fmtD(c.expires_at)) : '<span class="note">без срок</span>'}</td>
       <td>${badge(CODE_ST, st)}</td>
       <td>${c.used_at ? esc(fmtD(c.used_at)) + (used ? '<small>' + orderBtn(used) + ' · ' + esc(used.customer_name) + (used.discount_amount ? ' · −' + money(used.discount_amount) : '') + '</small>' : '') : '—'}</td>
@@ -1039,10 +1047,10 @@
   function codeDrawer(id) {
     const c = S.codes.find(x => x.id === id); if (!c) return;
     const st = codeSt(c), from = orderById(c.order_id), used = orderById(c.used_order_id);
-    openDrawer(`<div class="drawer__head"><div><h2 class="mono">${esc(c.code)}</h2><span class="note">${c.source === 'review' ? 'код за отзив' : 'създаден от вас'} · ${esc(fmtDT(c.created_at))}</span></div><button class="drawer__close" data-close-drawer aria-label="Затвори">✕</button></div>
+    openDrawer(`<div class="drawer__head"><div><h2 class="mono">${esc(c.code)}</h2><span class="note">${c.source === 'review' ? 'код за отзив' : c.source === 'thanks' ? 'от благодарствено писмо' : 'създаден от вас'} · ${esc(fmtDT(c.created_at))}</span></div><button class="drawer__close" data-close-drawer aria-label="Затвори">✕</button></div>
       <div>${badge(CODE_ST, st)}</div>
       <dl class="kv"><dt>Отстъпка</dt><dd>−${esc(c.percent)}% от продуктите</dd>
-        ${c.source === 'review' ? `<dt>За отзив към</dt><dd>${from ? 'поръчка ' + orderBtn(from) + ' · ' + esc(from.customer_name) : '—'}</dd><dt>По имейл</dt><dd>${c.emailed_at ? 'пратен ' + esc(fmtDT(c.emailed_at)) : 'не е пратен (няма имейл или още не е изпратен)'}</dd>` : ''}
+        ${c.source !== 'admin' ? `<dt>${c.source === 'review' ? 'За отзив към' : 'Последна поръчка'}</dt><dd>${from ? 'поръчка ' + orderBtn(from) + ' · ' + esc(from.customer_name) : '—'}</dd><dt>По имейл</dt><dd>${c.emailed_at ? 'пратен ' + esc(fmtDT(c.emailed_at)) : 'не е пратен (няма имейл или още не е изпратен)'}</dd>` : ''}
         <dt>Използван</dt><dd>${c.used_at ? esc(fmtDT(c.used_at)) + (used ? ' · поръчка ' + orderBtn(used) + ' · ' + esc(used.customer_name) + (used.discount_amount ? ' · отстъпка ' + money(used.discount_amount) : '') : '') : 'не'}</dd></dl>
       <button class="btn btn--ghost btn--sm" data-ccopy="${esc(c.code)}" style="align-self:flex-start">Копирай кода</button>
       ${c.used_at ? '<p class="note">Използваният код не може да се променя — пазим го като история на поръчката.</p>' : `
@@ -1056,6 +1064,160 @@
         <button class="btn btn--danger btn--sm" data-cdel="${esc(c.id)}">Изтрий</button></div>
       ${c.source === 'review' ? '<p class="note">Ако изтриете код за отзив, клиентът ще получи нов, когато редактира отзива си. За да не ползва отстъпката, по-добре махнете отметката „активен“.</p>' : ''}`}`);
   }
+  /* ====================================================================== имейли до клиентите
+     email_settings — кое писмо е включено; email_log — какво, кога и на кого е пратено (пишат го функциите);
+     email_optouts — адреси, които не искат покани и отстъпки. Прегледите идват от функцията emails, която ползва
+     същите шаблони, с които писмата се пращат. */
+  const MAILS = {
+    order: { name: 'Потвърждение на поръчка', when: () => 'Веднага след всяка поръчка, в която клиентът е оставил имейл.',
+      off: 'Законът изисква клиентът да получи потвърждение на поръчката си. Ако спрете писмото, трябва да го давате по друг начин.\n\nДа го спра ли все пак?' },
+    withdrawal: { name: 'Потвърждение за отказ от договор', when: () => 'Веднага след като клиент подаде отказ през формата в Общите условия.',
+      off: 'Законът изисква да потвърдите всеки получен отказ, а сайтът казва на клиента, че писмото е изпратено.\n\nДа го спра ли все пак?' },
+    invite: { name: 'Покана за отзив', when: () => 'Веднъж за всяка поръчка, 2 дни след като стане „Завършена“. Тръгва всяка сутрин около 9 часа.' },
+    voucher: { name: 'Ваучер за оставен отзив', when: () => 'Веднага след като клиентът изпрати отзив. Кодът се показва и на екрана му.' },
+    thanks: { name: 'Благодарност с ваучер', when: () => { const o = thanksOpt(); return `Веднъж на клиент, който е оставил отзив с 5 звезди и ${num(o.days)} дни не е поръчвал със същия телефон или имейл. За всеки сайтът създава личен код за ${num(o.percent)}% отстъпка. Тръгва всяка сутрин около 9:30.`; } }
+  };
+  const mailSet = k => S.mailSets.find(x => x.kind === k) || { kind: k, enabled: k !== 'thanks', options: {} };
+  const thanksOpt = () => { const o = mailSet('thanks').options || {}; return { percent: +o.percent || 5, days: +o.days || 30 }; };
+  const mailSent = k => S.mailLog.filter(x => x.status === 'sent' && (!k || x.kind === k));
+  const people = n => num(n) + (n === 1 ? ' клиент' : ' клиенти');
+  const codeById = id => id ? S.codes.find(c => c.id === id) : null;
+  /* поканите, които ще тръгнат при следващата проверка */
+  const invitesDue = () => { const now = Date.now(), gone = new Set(S.optouts.map(x => x.email));
+    return S.orders.filter(o => o.status === 'done' && o.email && !o.review_invited_at && o.done_at && !gone.has(String(o.email).trim().toLowerCase())
+      && now - Date.parse(o.done_at) >= 2 * 864e5 && now - Date.parse(o.done_at) <= 20 * 864e5); };
+
+  function loadMail(force) {
+    if (S.mailBusy) { if (force) S.mailAgain = true; return; }          /* смяна, докато се зарежда → още веднъж след това */
+    if (S.mailPrev && !force) return;
+    S.mailBusy = true;
+    Promise.all([D.callFunction('emails', '', { action: 'previews' }), D.callFunction('emails', '', { action: 'waiting' })])
+      .then(r => { S.mailPrev = r[0].previews; S.mailWait = r[1].list || []; S.mailErr = ''; })
+      .catch(err => { if (err && err.auth) return showLogin(err.message); S.mailPrev = {}; S.mailErr = err && err.message || String(err); })
+      .finally(() => { S.mailBusy = false; if (S.mailAgain) { S.mailAgain = false; loadMail(true); } if (S.view === 'emails') { const y = window.scrollY; renderQuiet(); window.scrollTo(0, y); } });
+  }
+  function viewEmails() {
+    loadMail();
+    const tabs = [['types', 'Видове писма'], ['log', 'Изпратени'], ['out', 'Отписани']];
+    return `<div class="otabs" role="tablist">${tabs.map(t => `<button role="tab" aria-selected="${S.mailTab === t[0]}" class="${S.mailTab === t[0] ? 'active' : ''}" data-mtab="${t[0]}">${t[1]}</button>`).join('')}</div>`
+      + (S.mailTab === 'log' ? mailLogView() : S.mailTab === 'out' ? mailOutView() : mailTypesView());
+  }
+  function mailTypesView() {
+    const sent = mailSent(), month = Date.now() - 30 * 864e5, failed = S.mailLog.filter(x => x.status === 'failed').length;
+    return `<div class="tiles">
+        <div class="tile"><span class="tile__label">Пратени писма</span><span class="tile__value">${num(sent.length)}</span><span class="tile__sub">до ${people(new Set(sent.map(x => x.email.toLowerCase())).size)}</span></div>
+        <div class="tile"><span class="tile__label">Последните 30 дни</span><span class="tile__value">${num(sent.filter(x => Date.parse(x.created_at) >= month).length)}</span><span class="tile__sub">всички видове</span></div>
+        <div class="tile${failed ? ' tile--accent' : ''}"><span class="tile__label">Неуспешни опити</span><span class="tile__value">${num(failed)}</span><span class="tile__sub">писмото не е прието за изпращане</span></div>
+        <div class="tile"><span class="tile__label">Отписани</span><span class="tile__value">${num(S.optouts.length)}</span><span class="tile__sub">не искат покани и отстъпки</span></div>
+      </div>
+      <div class="mails">${Object.keys(MAILS).map(mailCard).join('')}</div>`;
+  }
+  function mailFacts(k) {
+    const sent = mailSent(k), month = Date.now() - 30 * 864e5, out = [];
+    out.push(['Пратени', num(sent.length)], ['За 30 дни', num(sent.filter(x => Date.parse(x.created_at) >= month).length)]);
+    const failed = S.mailLog.filter(x => x.kind === k && x.status === 'failed').length;
+    if (k === 'invite') { const w = inviteStats().mail.won; out.push(['Довели до отзив', num(w) + (sent.length ? ' (' + String(pct(w, sent.length)).replace('.', ',') + '%)' : '')]); }
+    if (k === 'voucher' || k === 'thanks') {
+      const used = sent.map(x => codeById(x.code_id)).filter(c => c && c.used_at), sum = used.reduce((a, c) => { const o = orderById(c.used_order_id); return a + (o && o.status !== 'cancelled' ? +o.total || 0 : 0); }, 0);
+      out.push(['Използвани кодове', num(used.length) + (sent.length ? ' (' + String(pct(used.length, sent.length)).replace('.', ',') + '%)' : '')], ['Поръчки с тях', money(sum)]);
+    }
+    if (failed) out.push(['Неуспешни', num(failed)]);
+    out.push(['Последно', sent.length ? fmtD(sent.reduce((a, x) => (x.created_at > a ? x.created_at : a), '')) : 'още няма']);
+    return `<dl class="mail__facts">${out.map(x => `<div><dt>${x[0]}</dt><dd>${esc(x[1])}</dd></div>`).join('')}</dl>`;
+  }
+  function mailCard(k) {
+    const m = MAILS[k], on = mailSet(k).enabled, pv = S.mailPrev && S.mailPrev[k];
+    const due = k === 'invite' ? invitesDue().length : 0;
+    const extra = k === 'voucher' && !S.rvSet.enabled ? `<p class="mail__warn">Ваучерите за отзив са изключени, затова това писмо сега не тръгва. Включват се от <button class="linkbtn" data-go="codes">Кодове за отстъпка</button>.</p>`
+      : due ? `<p class="mail__warn">${on ? 'При следващата проверка ще тръгнат' : 'Ако го пуснете, при следващата проверка ще тръгнат'} покани за ${num(due)} ${due === 1 ? 'поръчка' : 'поръчки'}.</p>` : '';
+    return `<article class="card mail${on ? '' : ' mail--off'}${k === 'thanks' ? ' mail--wide' : ''}"><div class="mail__main">
+        <div class="card__head"><h2>${esc(m.name)}</h2>
+          <button class="switch" role="switch" aria-checked="${on}" aria-label="${esc(m.name)}" data-mswitch="${k}"><span>${on ? 'Включено' : 'Спряно'}</span><i></i></button></div>
+        <p class="note">${esc(m.when())}</p>${extra}
+        ${mailFacts(k)}
+        ${k === 'thanks' ? thanksBox() : ''}</div>
+        <div class="mail__side"><div class="mail__prev">${pv ? `<p class="mail__subj"><small>Тема</small>${esc(pv.subject)}</p>
+          <button class="mail__shot" data-mprev="${k}" aria-label="Виж цялото писмо: ${esc(m.name)}"><iframe sandbox="" scrolling="no" tabindex="-1" title="${esc(m.name)}" srcdoc="${esc(pv.html)}"></iframe></button>`
+          : `<div class="empty">${S.mailErr ? 'Прегледът не се зареди: ' + esc(S.mailErr) : 'Зареждане на прегледа…'}</div>`}</div>
+        <div class="actions">${pv ? `<button class="btn btn--ghost btn--sm" data-mprev="${k}">Виж цялото писмо</button>` : ''}
+          <button class="btn btn--ghost btn--sm" data-mlog="${k}">На кого е пратено</button></div></div>
+      </article>`;
+  }
+  function thanksBox() {
+    const o = thanksOpt(), list = S.mailWait || [], now = Date.now(), ready = list.filter(x => Date.parse(x.due_at) <= now).length;
+    return `<div class="fields2"><label class="field">Отстъпка (%)<input id="thPc" type="number" min="1" max="90" step="1" value="${esc(o.percent)}" /></label>
+        <label class="field">Дни без поръчка<input id="thDays" type="number" min="7" max="365" step="1" value="${esc(o.days)}" /></label></div>
+      <div class="actions"><button class="btn btn--green btn--sm" data-mthanks>Запази</button></div>
+      ${S.mailWait ? `<details class="tableview"><summary>${list.length ? `Предстоят ${people(list.length)}${ready ? ', от тях ' + num(ready) + ' още при следващата проверка' : ''}` : 'Засега никой не отговаря на условията'}</summary>
+        ${list.length ? `<div class="tablewrap" style="margin:.6rem 0 0"><table><thead><tr><th>Клиент</th><th>Последна поръчка</th><th>Писмо след</th></tr></thead><tbody>${list.map(x =>
+          `<tr><td>${esc(x.customer_name)}<small>${esc(x.email)}</small></td><td>${orderBtn(orderById(x.order_id)) || esc(x.order_code)}<small>${esc(fmtD(x.last_order_at))}</small></td><td>${Date.parse(x.due_at) <= now ? 'готов' : esc(fmtD(x.due_at))}</td></tr>`).join('')}</tbody></table></div>` : ''}</details>` : ''}
+      <p class="note">Прескачат се отписаните, клиентите с абонамент и тези с поръчка, която още не е изпратена. Ако клиентът поръча отново, срокът започва отначало.</p>`;
+  }
+  function mailPreview(k) {
+    const pv = S.mailPrev && S.mailPrev[k]; if (!pv) return;
+    openDrawer(`<div class="drawer__head"><div><h2>${esc(MAILS[k].name)}</h2><span class="note">с примерни данни</span></div><button class="drawer__close" data-close-drawer aria-label="Затвори">✕</button></div>
+      <p class="mail__subj"><small>Тема</small>${esc(pv.subject)}</p>
+      <iframe class="mail__full" sandbox="" title="${esc(MAILS[k].name)}" srcdoc="${esc(pv.html.replace('<head>', '<head><base target="_blank">'))}"></iframe>`);
+  }
+  /* какво е станало след писмото: отзив или използван код */
+  function mailResult(x) {
+    if (x.status === 'failed') return badge({ f: ['Неуспешно', 'new'] }, 'f') + (x.error ? `<small>${esc(x.error)}</small>` : '');
+    if (x.status !== 'sent') return badge({ s: ['Изпраща се', 'warn'] }, 's');
+    if (x.kind === 'invite') {
+      const r = S.reviews.filter(v => v.order_id === x.order_id && v.created_at >= x.created_at);
+      return r.length ? badge({ r: ['Остави отзив ' + r[0].rating + '/5', 'ok'] }, 'r') : badge({ s: ['Пратено', 'info'] }, 's');
+    }
+    if (x.kind === 'voucher' || x.kind === 'thanks') {
+      const c = codeById(x.code_id), u = c && orderById(c.used_order_id);
+      return (c && c.used_at ? badge({ u: ['Кодът е използван', 'ok'] }, 'u') : badge({ s: ['Пратено', 'info'] }, 's')) + (c ? `<small><span class="mono">${esc(c.code)}</span>${u ? ' · ' + orderBtn(u) + ' · ' + money(u.total) : ''}</small>` : '');
+    }
+    return badge({ s: ['Пратено', 'info'] }, 's');
+  }
+  function mailLogView() {
+    const f = S.mailKind, q = S.mailSearch.trim().toLowerCase(), all = S.mailLog;
+    const rows = all.filter(x => (f === 'all' || x.kind === f) && (!q || [x.email, x.name, x.subject, (orderById(x.order_id) || {}).code, (orderById(x.order_id) || {}).phone, (codeById(x.code_id) || {}).code].join(' ').toLowerCase().includes(q)));
+    const shown = rows.slice(0, S.mailMax), old = all.some(x => x.restored);
+    return `<div class="card"><div class="bar" style="margin-bottom:1rem">
+        <div class="chips">${[['all', 'Всички']].concat(Object.keys(MAILS).map(k => [k, MAILS[k].name])).map(c => `<button class="chip${f === c[0] ? ' active' : ''}" data-mkind="${c[0]}">${esc(c[1])}<b>${num(c[0] === 'all' ? all.length : all.filter(x => x.kind === c[0]).length)}</b></button>`).join('')}</div>
+        <input class="search" id="mailSearch" type="search" placeholder="Търси по име, имейл, телефон, поръчка…" value="${esc(S.mailSearch)}" aria-label="Търсене в изпратените писма" /></div>
+        ${old ? '<p class="note" style="margin-bottom:1rem">Писмата отпреди 23.12.2026 са възстановени от поръчките. За тях се знае кога и на кого са пратени, но не и дали е имало неуспешни опити.</p>' : ''}
+        ${shown.length ? `<div class="tablewrap"><table class="codes"><thead><tr><th>Кога</th><th>До</th><th>Писмо</th><th>Поръчка</th><th>Резултат</th></tr></thead><tbody>${shown.map(x =>
+          `<tr><td>${esc(fmtDT(x.created_at))}</td><td>${esc(x.name || '—')}<small>${esc(x.email)}</small></td><td>${esc(MAILS[x.kind].name)}<small>${esc(x.subject || '')}</small></td><td>${orderBtn(orderById(x.order_id)) || '—'}</td><td>${mailResult(x)}</td></tr>`).join('')}</tbody></table></div>
+          ${rows.length > shown.length ? `<div class="actions" style="justify-content:center;margin-top:2.2rem"><button class="btn btn--ghost btn--sm" data-mmore>Покажи още (${num(rows.length - shown.length)})</button></div>` : ''}`
+        : `<div class="empty">${all.length ? 'Няма писма по този филтър.' : 'Още не са пращани писма.'}</div>`}</div>`;
+  }
+  function mailOutView() {
+    return `<div class="card"><div class="card__head"><h2>Отписани адреси</h2><small>${num(S.optouts.length)}</small></div>
+        <p class="note">На тези хора не се пращат покани за отзив и благодарствени писма с отстъпка. Потвържденията на поръчките продължават да идват. Клиентът се отписва сам от линка в писмото, а ако ви се обади или ви пише, добавете го тук.</p>
+        <form class="bar" id="optForm" style="margin:1rem 0"><input class="search" type="email" name="email" required maxlength="320" placeholder="Имейл на клиента" aria-label="Имейл на клиента" /><button class="btn btn--green btn--sm">Отпиши</button></form>
+        ${S.optouts.length ? `<div class="tablewrap"><table><thead><tr><th>Имейл</th><th>Кога</th><th>Как</th><th></th></tr></thead><tbody>${S.optouts.map(x =>
+          `<tr><td>${esc(x.email)}</td><td>${esc(fmtDT(x.created_at))}</td><td>${x.source === 'link' ? 'сам, от писмото' : 'добавен от вас'}</td><td class="num"><button class="btn btn--ghost btn--sm" data-moptdel="${esc(x.id)}">Махни</button></td></tr>`).join('')}</tbody></table></div>`
+        : '<div class="empty">Още никой не се е отписал.</div>'}</div>`;
+  }
+  function saveMailSet(k, patch, msg) {
+    const cur = mailSet(k), row = Object.assign({ kind: k, enabled: cur.enabled, options: cur.options || {}, updated_at: new Date().toISOString() }, patch);
+    return guard(D.adminUpsert('email_settings', row, 'kind')).then(() => {
+      S.mailSets = S.mailSets.filter(x => x.kind !== k).concat(row);
+      const y = window.scrollY; renderQuiet(); window.scrollTo(0, y); toast(msg);
+      if (k === 'thanks' || k === 'voucher') loadMail(true);          /* прегледът и списъкът зависят от настройките */
+    }).catch(() => {});
+  }
+  function switchMail(k) {
+    const on = !mailSet(k).enabled, m = MAILS[k];
+    if (!on && m.off && !confirm(m.off)) return;
+    if (on && k === 'thanks') {
+      const n = (S.mailWait || []).filter(x => Date.parse(x.due_at) <= Date.now()).length;
+      if (!confirm('Да пусна ли благодарственото писмо?\n\n' + (n ? 'При следващата проверка (всяка сутрин около 9:30) ще го ' + (n === 1 ? 'получи 1 клиент' : 'получат ' + num(Math.min(n, 25)) + ' клиенти') + '. ' : '') + 'След това всеки ден го получават новите, които отговарят на условията.')) return;
+    }
+    saveMailSet(k, { enabled: on }, on ? 'Писмото е включено' : 'Писмото е спряно — вече не се праща');
+  }
+  function saveThanks() {
+    const percent = Math.round(+$('#thPc').value), days = Math.round(+$('#thDays').value);
+    if (!(percent >= 1 && percent <= 90)) return toast('Отстъпката трябва да е между 1 и 90%');
+    if (!(days >= 7 && days <= 365)) return toast('Дните трябва да са между 7 и 365');
+    saveMailSet('thanks', { options: { percent, days } }, 'Запазено');
+  }
+
   /* ====================================================================== коледна украса
      site_settings 'xmas' = { mode: 'auto' | 'on' | 'off', hat, snow, buttons, panel } — сайтът (script.js) я чете при всяко отваряне.
      Липсващ ред = 'auto' и всичко включено. Изключено → сайтът е точно какъвто беше преди украсата. */
@@ -1186,7 +1348,7 @@
     const rows = [H(['Код', 'Отстъпка %', 'Откъде', 'Бележка', 'Създаден', 'Валиден до', 'Статус', 'Използван на', 'Поръчка', 'Клиент', 'Отстъпка €'])]
       .concat(list.map(c => {
         const from = orderById(c.order_id), used = orderById(c.used_order_id);
-        return [c.code, { v: +c.percent, s: 'int' }, c.source === 'review' ? 'За отзив' + (from ? ' (поръчка ' + from.code + ')' : '') : 'Създаден от вас', c.note || '',
+        return [c.code, { v: +c.percent, s: 'int' }, codeFrom(c) + (c.source !== 'admin' && from ? ' (поръчка ' + from.code + ')' : ''), c.note || '',
           fmtD(c.created_at), c.expires_at ? fmtD(c.expires_at) : 'без срок', CODE_ST[codeSt(c)][0], c.used_at ? fmtDT(c.used_at) : '',
           used ? used.code : '', used ? used.customer_name : '', used && used.discount_amount ? { v: r2(used.discount_amount), s: 'eur' } : ''];
       }));
@@ -2190,7 +2352,7 @@
   function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
 
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-view],[data-go],[data-range],[data-order],[data-sub],[data-close-drawer],[data-ofilter],[data-csv],[data-xlsx],[data-ics],[data-cal],[data-deliver],[data-ostatus],[data-onote],[data-oship],[data-odel],[data-sstatus],[data-ssave],[data-sdel],[data-msgread],[data-msgdel],[data-push],[data-install],[data-product],[data-pnew],[data-psave],[data-pdel],[data-plan],[data-plnew],[data-plsave],[data-pldel],[data-bnsave],[data-otab],[data-oper],[data-ocalled],[data-ochecked],[data-rvf],[data-rvsrc],[data-rvst],[data-rvreply],[data-rvdel],[data-rvlink],[data-rvcopy],[data-rvsent],[data-cf],[data-cgen],[data-ccopy],[data-ccopyall],[data-ctoggle],[data-cedit],[data-csave],[data-cdel],[data-cxlsx],[data-rvsetsave],[data-xmsave]');
+    const t = e.target.closest('[data-view],[data-go],[data-range],[data-order],[data-sub],[data-close-drawer],[data-ofilter],[data-csv],[data-xlsx],[data-ics],[data-cal],[data-deliver],[data-ostatus],[data-onote],[data-oship],[data-odel],[data-sstatus],[data-ssave],[data-sdel],[data-msgread],[data-msgdel],[data-push],[data-install],[data-product],[data-pnew],[data-psave],[data-pdel],[data-plan],[data-plnew],[data-plsave],[data-pldel],[data-bnsave],[data-otab],[data-oper],[data-ocalled],[data-ochecked],[data-rvf],[data-rvsrc],[data-rvst],[data-rvreply],[data-rvdel],[data-rvlink],[data-rvcopy],[data-rvsent],[data-cf],[data-cgen],[data-ccopy],[data-ccopyall],[data-ctoggle],[data-cedit],[data-csave],[data-cdel],[data-cxlsx],[data-rvsetsave],[data-xmsave],[data-mtab],[data-mswitch],[data-mprev],[data-mlog],[data-mkind],[data-mmore],[data-mthanks],[data-moptdel]');
     if (!t) return;
     const ds = t.dataset;
     if (ds.view || ds.go) { if (ds.go) closeDrawer(); if ('rvall' in ds) { S.revFilter = 'all'; S.revSrc = 'all'; } if ('gifttab' in ds) S.orderTab = 'gift'; S.view = ds.view || ds.go; try { history.replaceState(null, '', '#' + S.view); } catch (err) {} render(); window.scrollTo(0, 0); }
@@ -2265,6 +2427,14 @@
     else if ('cxlsx' in ds) codesXlsx();
     else if ('rvsetsave' in ds) saveRvSet();
     else if ('xmsave' in ds) saveXmas();
+    else if (ds.mtab) { S.mailTab = ds.mtab; render(); }
+    else if (ds.mswitch) switchMail(ds.mswitch);
+    else if (ds.mprev) mailPreview(ds.mprev);
+    else if (ds.mlog) { S.mailTab = 'log'; S.mailKind = ds.mlog; S.mailSearch = ''; S.mailMax = 100; render(); window.scrollTo(0, 0); }
+    else if (ds.mkind) { S.mailKind = ds.mkind; S.mailMax = 100; render(); }
+    else if ('mmore' in ds) { S.mailMax += 200; const y = window.scrollY; render(); window.scrollTo(0, y); }
+    else if ('mthanks' in ds) saveThanks();
+    else if (ds.moptdel) { const x = S.optouts.find(v => v.id === ds.moptdel); if (x && confirm('Да махна ли ' + x.email + ' от отписаните? Клиентът пак ще може да получава покани и отстъпки.')) guard(D.remove('email_optouts', x.id)).then(() => { S.optouts = S.optouts.filter(v => v.id !== x.id); render(); loadMail(true); toast('Адресът е махнат от отписаните'); }); }
   });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') closeDrawer();
@@ -2281,6 +2451,10 @@
     if (e.target.id === 'codeSearch') {
       S.codeSearch = e.target.value; const pos = e.target.selectionStart; render();
       const n = $('#codeSearch'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } return;
+    }
+    if (e.target.id === 'mailSearch') {
+      S.mailSearch = e.target.value; S.mailMax = 100; const pos = e.target.selectionStart; render();
+      const n = $('#mailSearch'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } return;
     }
     if (e.target.id !== 'orderSearch') return;
     S.orderSearch = e.target.value;
@@ -2300,6 +2474,13 @@
       </form>`);
   });
   document.addEventListener('submit', e => {
+    if (e.target.id !== 'optForm') return;
+    e.preventDefault();
+    const email = e.target.email.value.trim().toLowerCase();
+    if (S.optouts.some(x => x.email === email)) return toast('Този адрес вече е отписан');
+    guard(D.adminInsert('email_optouts', { email, source: 'admin' })).then(() => D.select('email_optouts')).then(list => { S.optouts = list; render(); loadMail(true); toast('Адресът е отписан'); }).catch(() => {});
+  });
+  document.addEventListener('submit', e => {
     if (e.target.id !== 'pwForm') return;
     e.preventDefault();
     const f = e.target, err = $('#pwError'), btn = f.querySelector('button[type="submit"]');
@@ -2316,7 +2497,7 @@
 
   /* ====================================================================== рисуване */
   function render() {
-    const views = { home: viewHome, orders: viewOrders, ships: viewShips, subs: viewSubs, calendar: viewCalendar, messages: viewMessages, reviews: viewReviews, codes: viewCodes, xmas: viewXmas, stats: viewStats, carts: viewCarts, products: viewProducts, plans: viewPlans };
+    const views = { home: viewHome, orders: viewOrders, ships: viewShips, subs: viewSubs, calendar: viewCalendar, messages: viewMessages, reviews: viewReviews, codes: viewCodes, emails: viewEmails, xmas: viewXmas, stats: viewStats, carts: viewCarts, products: viewProducts, plans: viewPlans };
     $('#viewTitle').textContent = TITLES[S.view];
     $('#range').hidden = !(S.view === 'home' || S.view === 'stats' || S.view === 'carts');
     $$('#nav button').forEach(b => b.classList.toggle('active', b.dataset.view === S.view));

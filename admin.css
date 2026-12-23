@@ -406,3 +406,28 @@ table.codes .linkbtn{font-size:.78rem;color:var(--green)}
 .shipdate .actions{align-items:center}
 .shipdate input[type="date"]{flex:1 1 9.5rem;min-width:0;max-width:13rem}
 .shipdate .note{text-transform:none;letter-spacing:0;font-weight:600}
+
+/* ---------- имейли до клиентите ---------- */
+.mails{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,430px),1fr));gap:1.3rem;align-items:start}
+.mail,.mail__main,.mail__side{display:flex;flex-direction:column;gap:.9rem;min-width:0}
+.mail--wide{grid-column:1/-1}
+@media(min-width:1100px){.mail--wide{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.6rem;align-items:start}.mail--wide .mail__shot{height:460px}}
+.mail .card__head{margin:0;align-items:center}
+.mail__facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:.7rem .9rem;margin:0;padding:.8rem .95rem;border-radius:14px;background:var(--cream-2)}
+.mail__facts dt{font-size:.76rem;font-weight:700;color:var(--muted)}
+.mail__facts dd{margin:0;font-weight:800;font-size:.95rem;font-variant-numeric:tabular-nums}
+.mail__warn{font-size:.86rem;font-weight:600;padding:.65rem .85rem;border-radius:12px;background:#fff5dc;border:1px solid color-mix(in srgb,var(--gold) 60%,#fff)}
+.mail__prev{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#fff}
+.mail__subj{padding:.65rem .9rem;font-weight:700;font-size:.9rem;line-height:1.35}
+.mail__subj small{display:block;font-size:.74rem;color:var(--muted)}
+.mail__shot{display:block;position:relative;width:100%;height:330px;padding:0;border:0;border-top:1px solid var(--line);background:#f3eadb;overflow:hidden;cursor:zoom-in}
+/* писмото се рисува в 1/0,6 от ширината и се смалява, за да се вижда като на компютър */
+.mail__shot iframe{position:absolute;inset:0 auto auto 0;width:166.67%;height:166.67%;border:0;transform:scale(.6);transform-origin:0 0;pointer-events:none}
+.mail--off .mail__shot iframe{opacity:.55}
+.mail__full{width:100%;flex:1 0 auto;height:calc(100vh - 13rem);min-height:420px;border:1px solid var(--line);border-radius:14px;background:#f3eadb}
+.switch{display:inline-flex;align-items:center;gap:.6rem;flex:0 0 auto;padding:.35rem 0;border:0;background:none;cursor:pointer;font-weight:800;font-size:.84rem;color:var(--muted)}
+.switch i{position:relative;width:46px;height:26px;border-radius:999px;background:#cfc6b8;transition:background-color .2s}
+.switch i::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .2s}
+.switch[aria-checked="true"]{color:var(--green)}
+.switch[aria-checked="true"] i{background:var(--green)}
+.switch[aria-checked="true"] i::after{transform:translateX(20px)}

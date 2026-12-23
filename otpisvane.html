@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Отписване от имейли — Умаревска Ябълка</title>
+  <meta name="theme-color" content="#0f2a1d" />
+  <link rel="icon" type="image/png" href="img/favicon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&family=Playfair+Display:wght@700&display=swap" rel="stylesheet" />
+  <style>
+    *{box-sizing:border-box;margin:0}
+    body{min-height:100vh;display:grid;place-items:center;padding:1.5rem;background:#f3eadb;color:#1a1512;font:400 1rem/1.6 Manrope,Arial,sans-serif}
+    main{width:min(100%,460px);background:#fff;border:1px solid #eee3d1;border-top:5px solid #2d6a4f;border-radius:18px;padding:2rem 1.6rem;text-align:center}
+    img{width:130px;height:auto;margin-bottom:1rem}
+    h1{font:700 1.7rem/1.2 "Playfair Display",Georgia,serif;color:#0f2a1d;margin-bottom:.8rem}
+    p{color:#3b342d}
+    p+p{margin-top:.7rem}
+    button{margin-top:1.3rem;border:0;border-radius:999px;background:#c1272d;color:#fff;font-family:inherit;font-weight:800;font-size:1rem;line-height:1;padding:1rem 1.8rem;cursor:pointer}
+    button:disabled{opacity:.6;cursor:default}
+    button:focus-visible,a:focus-visible{outline:3px solid #2d6a4f;outline-offset:3px}
+    a{color:#2d6a4f;font-weight:600}
+    .back{display:inline-block;margin-top:1.4rem;font-size:.92rem}
+  </style>
+</head>
+<body>
+  <main>
+    <img src="img/logo.webp" alt="Умаревска Ябълка" width="640" height="466" />
+    <div id="box" aria-live="polite">
+      <h1>Отписване от имейли</h1>
+      <p>Няма да ви пращаме повече писма с отстъпки и покани за отзив.</p>
+      <p>Потвържденията на поръчките ви ще продължат да идват.</p>
+      <button type="button" id="go">Отпишете ме</button>
+    </div>
+    <a class="back" href="index.html">Към сайта</a>
+  </main>
+  <script src="config.js?v=4"></script>
+  <script>
+    (function () {
+      var id = new URLSearchParams(location.search).get('id') || '', box = document.getElementById('box'), btn = document.getElementById('go');
+      var C = window.UM_CONFIG || {}, base = String(C.supabaseUrl || '').replace(/\/+$/, '');
+      function show(title, html) { box.innerHTML = '<h1>' + title + '</h1><p>' + html + '</p>'; }
+      var help = 'Обадете се на <a href="tel:+359896799117">089 679 9117</a> и ще ви отпишем.';
+      if (!/^[0-9a-f-]{36}$/i.test(id)) return show('Линкът не е пълен', 'Отворете го направо от писмото. Ако не става: ' + help);
+      btn.addEventListener('click', function () {
+        btn.disabled = true; btn.textContent = 'Момент…';
+        fetch(base + '/functions/v1/emails', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', apikey: String(C.supabaseKey || '') },
+          body: JSON.stringify({ action: 'unsubscribe', id: id })
+        }).then(function (r) { if (!r.ok) throw 0; show('Готово, отписахме ви', 'Няма да получавате повече отстъпки и покани за отзив от нас.'); })
+          .catch(function () { show('Не успяхме да ви отпишем', help); });
+      });
+    })();
+  </script>
+</body>
+</html>
