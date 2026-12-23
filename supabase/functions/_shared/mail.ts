@@ -63,8 +63,10 @@ export const stars = (n = 5) => `<span style="color:${C.gold};font-size:16px;let
 export const colors = C;
 export const fonts = { SERIF, SANS };
 
-/* рамката: лого, бяла карта, долна част с контакти */
-export function layout(o: { title: string; preheader: string; body: string; why: string }) {
+/* рамката: лого, бяла карта, долна част с контакти; deco = празнична украса (друго лого, картини в горния и долния край на картата) */
+type Deco = { logo: { src: string; w: number; h: number }; top: string; bottom: string };
+export function layout(o: { title: string; preheader: string; body: string; why: string; deco?: Deco }) {
+  const logo = o.deco?.logo ?? { src: SITE + "/img/email/logo.png", w: 150, h: 109 };
   const pre = esc(o.preheader) + "&#8199;&#847;".repeat(60);
   return `<!doctype html>
 <html lang="bg" xmlns="http://www.w3.org/1999/xhtml">
@@ -82,17 +84,17 @@ export function layout(o: { title: string; preheader: string; body: string; why:
   <tr><td align="center" style="padding:26px 12px 30px">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:580px">
       <tr><td align="center" style="padding:0 0 18px">
-        <a href="${SITE}" style="text-decoration:none"><img src="${SITE}/img/email/logo.png" width="150" height="109" alt="Умаревска Ябълка"
-          style="display:block;width:150px;max-width:150px;height:auto;border:0;outline:none;font-family:${SERIF};font-size:24px;font-weight:bold;color:${C.green}"></a>
+        <a href="${SITE}" style="text-decoration:none"><img src="${logo.src}" width="${logo.w}" height="${logo.h}" alt="Умаревска Ябълка"
+          style="display:block;width:${logo.w}px;max-width:${logo.w}px;height:auto;border:0;outline:none;font-family:${SERIF};font-size:24px;font-weight:bold;color:${C.green}"></a>
       </td></tr>
       <tr><td bgcolor="${C.card}" style="background:${C.card};border:1px solid ${C.line};border-radius:18px;overflow:hidden">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+        ${o.deco ? o.deco.top : `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
           <td height="5" bgcolor="${C.green}" style="background:${C.green};font-size:0;line-height:0;height:5px">&nbsp;</td>
           <td height="5" width="33%" bgcolor="${C.red}" style="background:${C.red};font-size:0;line-height:0;height:5px">&nbsp;</td>
-        </tr></table>
+        </tr></table>`}
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:30px 32px 26px">
 ${o.body}
-        </td></tr></table>
+        </td></tr></table>${o.deco ? o.deco.bottom : ""}
       </td></tr>
       <tr><td align="center" style="padding:22px 18px 0;font-family:${SANS};font-size:13px;line-height:1.7;color:${C.muted}">
         <a href="${SITE}" style="font-family:${SERIF};font-size:16px;font-weight:bold;color:${C.deep};text-decoration:none">Умаревска Ябълка</a><br>

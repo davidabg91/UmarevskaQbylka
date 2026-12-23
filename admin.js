@@ -38,7 +38,7 @@
               orderTab: 'list', ostat: { preset: '30', from: '', to: '' },
               codes: [], rvSet: { enabled: true, percent: 5 }, xmas: {}, codeFilter: 'all', codeSrc: 'all', codeSearch: '', codeFresh: [],
               codeGen: { percent: 10, n: 1, prefix: '', until: '', note: '' },
-              mailSets: [], mailLog: [], optouts: [], mailBy: {}, mailPrev: null, mailWait: null, mailErr: '', mailBusy: false, mailTab: 'types', mailKind: 'all', mailSearch: '', mailMax: 100 };
+              mailSets: [], mailLog: [], optouts: [], mailBy: {}, mailPrev: null, mailWait: null, mailInfo: null, mailDefs: null, mailDraft: {}, mailErr: '', mailBusy: false, mailTab: 'types', mailKind: 'all', mailSearch: '', mailMax: 100 };
 
   /* ====================================================================== вход */
   const loginEl = $('#login'), appEl = $('#app');
@@ -97,7 +97,7 @@
       const rvs = (r[7] || []).find(x => x.key === 'review_voucher'); S.rvSet = Object.assign({ enabled: true, percent: 5 }, rvs ? rvs.value : {});
       S.codes = r[10] || [];
       S.mailSets = r[11] || []; S.mailLog = r[12] || []; S.optouts = r[13] || []; S.mailPrev = null;
-      S.mailBy = {}; S.mailLog.forEach(x => { if (x.status === 'sent' && x.order_id && (x.kind === 'voucher' || x.kind === 'thanks')) (S.mailBy[x.order_id] || (S.mailBy[x.order_id] = [])).push(x); });
+      S.mailBy = {}; S.mailLog.forEach(x => { if (x.status === 'sent' && x.order_id && AFTER_MAIL[x.kind]) (S.mailBy[x.order_id] || (S.mailBy[x.order_id] = [])).push(x); });
       const xm = (r[7] || []).find(x => x.key === 'xmas'); S.xmas = xm && xm.value || {};
       S.stats = analyze(S.events);
       render();
@@ -389,12 +389,14 @@
   }
   /* какво е пратено на клиента: имейл с потвърждение, имейл с покана за отзив,
      и съобщение за отзив, копирано от панела или отворено в Viber/SMS (пратено ръчно) */
+  const AFTER_MAIL = { voucher: ['% Ваучер за отзив', 'Имейл с ваучер за отзив'], thanks: ['♥ Благодарност с ваучер', 'Благодарствено писмо с ваучер'], reminder: ['↺ Подсещане', 'Имейл с подсещане да поръча отново'],
+    holiday: ['❄ Празнично писмо', 'Имейл с поздрав за празник'] };
   const SHARED_VIA = { copy: 'копирано', sms: 'SMS', viber: 'Viber' };
   function sentList(o) {
     const out = [];
     if (o.emailed_at) out.push({ at: o.emailed_at, cls: '', label: '✉ Потвърждение', text: 'Имейл с потвърждение на поръчката' });
     if (o.review_invited_at) out.push({ at: o.review_invited_at, cls: ' mailmark--rv', label: '★ Покана за отзив', text: 'Имейл с покана за отзив' });
-    (S.mailBy[o.id] || []).forEach(x => out.push({ at: x.created_at, cls: ' mailmark--rv', label: x.kind === 'thanks' ? '♥ Благодарност с ваучер' : '% Ваучер за отзив', text: x.kind === 'thanks' ? 'Благодарствено писмо с ваучер' : 'Имейл с ваучер за отзива' }));
+    (S.mailBy[o.id] || []).forEach(x => out.push({ at: x.created_at, cls: ' mailmark--rv', label: AFTER_MAIL[x.kind][0], text: AFTER_MAIL[x.kind][1] }));
     if (o.review_shared_at) {
       const v = o.review_shared_via || 'copy';
       out.push({ at: o.review_shared_at, cls: ' mailmark--hand', label: '✆ Отзив: ' + (SHARED_VIA[v] || v),
@@ -977,7 +979,7 @@
   const endOfDay = k => { const d = parseDay(k); d.setHours(23, 59, 59, 0); return d.toISOString(); };
   const dateOnly = iso => iso ? dayKey(new Date(iso)) : '';
   const fmtD = iso => { const d = new Date(iso); return pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + '.' + d.getFullYear(); };
-  const codeFrom = c => c.source === 'review' ? 'За отзив' : c.source === 'thanks' ? 'Благодарност' : 'Създаден от вас';
+  const codeFrom = c => c.source === 'review' ? 'За отзив' : c.source === 'thanks' ? 'Благодарност' : c.source === 'reminder' ? 'Подсещане' : c.source === 'holiday' ? 'Подарък за празник' : 'Създаден от вас';
   const orderById = id => id ? S.orders.find(o => o.id === id) : null;
   const orderBtn = o => o ? `<button class="linkbtn" data-order="${esc(o.id)}">${esc(o.code)}</button>` : '';
 
@@ -1023,7 +1025,7 @@
       </div>
       <div class="card"><div class="bar" style="margin-bottom:1rem">
           <div class="chips">${chips.map(c => `<button class="chip${f === c[0] ? ' active' : ''}" data-cf="${c[0]}">${esc(c[1])}<b>${num(counts[c[0]] || 0)}</b></button>`).join('')}</div>
-          <select id="codeSrc" class="search" style="flex:0 1 190px" aria-label="Източник"><option value="all"${src === 'all' ? ' selected' : ''}>Всички кодове</option><option value="admin"${src === 'admin' ? ' selected' : ''}>Създадени от вас</option><option value="review"${src === 'review' ? ' selected' : ''}>За отзив</option><option value="thanks"${src === 'thanks' ? ' selected' : ''}>От благодарствено писмо</option></select>
+          <select id="codeSrc" class="search" style="flex:0 1 190px" aria-label="Източник"><option value="all"${src === 'all' ? ' selected' : ''}>Всички кодове</option><option value="admin"${src === 'admin' ? ' selected' : ''}>Създадени от вас</option><option value="review"${src === 'review' ? ' selected' : ''}>За отзив</option><option value="thanks"${src === 'thanks' ? ' selected' : ''}>От благодарствено писмо</option><option value="reminder"${src === 'reminder' ? ' selected' : ''}>От подсещане</option><option value="holiday"${src === 'holiday' ? ' selected' : ''}>Подарък за празник</option></select>
           <input class="search" id="codeSearch" type="search" placeholder="Търси по код, бележка, клиент…" value="${esc(S.codeSearch)}" aria-label="Търсене в кодовете" />
           <button class="btn btn--ghost btn--sm" data-cxlsx>Свали в Excel</button>
         </div>
@@ -1047,7 +1049,7 @@
   function codeDrawer(id) {
     const c = S.codes.find(x => x.id === id); if (!c) return;
     const st = codeSt(c), from = orderById(c.order_id), used = orderById(c.used_order_id);
-    openDrawer(`<div class="drawer__head"><div><h2 class="mono">${esc(c.code)}</h2><span class="note">${c.source === 'review' ? 'код за отзив' : c.source === 'thanks' ? 'от благодарствено писмо' : 'създаден от вас'} · ${esc(fmtDT(c.created_at))}</span></div><button class="drawer__close" data-close-drawer aria-label="Затвори">✕</button></div>
+    openDrawer(`<div class="drawer__head"><div><h2 class="mono">${esc(c.code)}</h2><span class="note">${c.source === 'review' ? 'код за отзив' : c.source === 'thanks' ? 'от благодарствено писмо' : c.source === 'reminder' ? 'от писмото за подсещане' : c.source === 'holiday' ? 'от празнично писмо' : 'създаден от вас'} · ${esc(fmtDT(c.created_at))}</span></div><button class="drawer__close" data-close-drawer aria-label="Затвори">✕</button></div>
       <div>${badge(CODE_ST, st)}</div>
       <dl class="kv"><dt>Отстъпка</dt><dd>−${esc(c.percent)}% от продуктите</dd>
         ${c.source !== 'admin' ? `<dt>${c.source === 'review' ? 'За отзив към' : 'Последна поръчка'}</dt><dd>${from ? 'поръчка ' + orderBtn(from) + ' · ' + esc(from.customer_name) : '—'}</dd><dt>По имейл</dt><dd>${c.emailed_at ? 'пратен ' + esc(fmtDT(c.emailed_at)) : 'не е пратен (няма имейл или още не е изпратен)'}</dd>` : ''}
@@ -1075,10 +1077,20 @@
       off: 'Законът изисква да потвърдите всеки получен отказ, а сайтът казва на клиента, че писмото е изпратено.\n\nДа го спра ли все пак?' },
     invite: { name: 'Покана за отзив', when: () => 'Веднъж за всяка поръчка, 2 дни след като стане „Завършена“. Тръгва всяка сутрин около 9 часа.' },
     voucher: { name: 'Ваучер за оставен отзив', when: () => 'Веднага след като клиентът изпрати отзив. Кодът се показва и на екрана му.' },
-    thanks: { name: 'Благодарност с ваучер', when: () => { const o = thanksOpt(); return `Веднъж на клиент, който е оставил отзив с 5 звезди и ${num(o.days)} дни не е поръчвал със същия телефон или имейл. За всеки сайтът създава личен код за ${num(o.percent)}% отстъпка. Тръгва всяка сутрин около 9:30.`; } }
+    thanks: { name: 'Благодарност с ваучер', when: () => { const o = thanksOpt(); return `Веднъж на клиент, който е оставил отзив с 5 звезди и ${num(o.days)} дни не е поръчвал със същия телефон или имейл. За всеки сайтът създава личен код за ${num(o.percent)}% отстъпка. Тръгва всяка сутрин около 9:30.`; } },
+    reminder: { name: 'Подсещане за нова поръчка', when: () => { const o = remOpt(); return `На всеки клиент, който ${num(o.days)} дни не е поръчвал със същия телефон или имейл, със или без отзив. Праща се веднъж след последната му поръчка${o.percent ? `, с личен код за ${num(o.percent)}% отстъпка` : ''}. Тръгва всяка сутрин около 9:30.`; } },
+    holiday: { name: 'Празнично писмо', when: () => { const o = holOpt(); return `Поздрав за празник до всички клиенти с имейл, по веднъж за всеки празник${o.percent ? `, с личен код за ${num(o.percent)}% отстъпка като подарък` : ''}. За Коледа и Нова година писмото е с коледна украса.`; } }
   };
-  const mailSet = k => S.mailSets.find(x => x.kind === k) || { kind: k, enabled: k !== 'thanks', options: {} };
+  const MAIL_OFF = ['thanks', 'reminder', 'holiday'];                              /* без запис в базата се смятат за спрени */
+  const mailSet = k => S.mailSets.find(x => x.kind === k) || { kind: k, enabled: !MAIL_OFF.includes(k), options: {} };
   const thanksOpt = () => { const o = mailSet('thanks').options || {}; return { percent: +o.percent || 5, days: +o.days || 30 }; };
+  /* запазеното за писмата с редактор; каквото липсва, идва от началния текст в шаблона */
+  const mailTexts = (o, d) => { const x = {}; ['subject', 'title', 'text', 'button'].forEach(k => { x[k] = o[k] || (d || {})[k] || ''; }); return x; };
+  const remOpt = () => { const o = mailSet('reminder').options || {};
+    return Object.assign({ days: +o.days || 50, percent: +o.percent || 0, products: o.products !== false }, mailTexts(o, (S.mailDefs || {}).reminder)); };
+  const HOLIDAYS = { xmas: 'Коледа', newyear: 'Нова година', other: 'Друг празник' };
+  const holOpt = () => { const o = mailSet('holiday').options || {}, h = HOLIDAYS[o.holiday] ? o.holiday : 'xmas';
+    return Object.assign({ holiday: h, date: o.date || '', until: o.until || '', percent: +o.percent || 0, products: o.products === true }, mailTexts(o, ((S.mailDefs || {}).holiday || {})[h])); };
   const mailSent = k => S.mailLog.filter(x => x.status === 'sent' && (!k || x.kind === k));
   const people = n => num(n) + (n === 1 ? ' клиент' : ' клиенти');
   const codeById = id => id ? S.codes.find(c => c.id === id) : null;
@@ -1092,7 +1104,7 @@
     if (S.mailPrev && !force) return;
     S.mailBusy = true;
     Promise.all([D.callFunction('emails', '', { action: 'previews' }), D.callFunction('emails', '', { action: 'waiting' })])
-      .then(r => { S.mailPrev = r[0].previews; S.mailWait = r[1].list || []; S.mailErr = ''; })
+      .then(r => { S.mailPrev = r[0].previews; S.mailWait = r[1].list || []; S.mailInfo = r[1]; S.mailDefs = r[0].defaults || null; S.mailErr = ''; })
       .catch(err => { if (err && err.auth) return showLogin(err.message); S.mailPrev = {}; S.mailErr = err && err.message || String(err); })
       .finally(() => { S.mailBusy = false; if (S.mailAgain) { S.mailAgain = false; loadMail(true); } if (S.view === 'emails') { const y = window.scrollY; renderQuiet(); window.scrollTo(0, y); } });
   }
@@ -1108,18 +1120,29 @@
         <div class="tile"><span class="tile__label">Пратени писма</span><span class="tile__value">${num(sent.length)}</span><span class="tile__sub">до ${people(new Set(sent.map(x => x.email.toLowerCase())).size)}</span></div>
         <div class="tile"><span class="tile__label">Последните 30 дни</span><span class="tile__value">${num(sent.filter(x => Date.parse(x.created_at) >= month).length)}</span><span class="tile__sub">всички видове</span></div>
         <div class="tile${failed ? ' tile--accent' : ''}"><span class="tile__label">Неуспешни опити</span><span class="tile__value">${num(failed)}</span><span class="tile__sub">писмото не е прието за изпращане</span></div>
-        <div class="tile"><span class="tile__label">Отписани</span><span class="tile__value">${num(S.optouts.length)}</span><span class="tile__sub">не искат покани и отстъпки</span></div>
+        <div class="tile"><span class="tile__label">Отписани</span><span class="tile__value">${num(S.optouts.length)}</span><span class="tile__sub">не искат реклами и покани</span></div>
       </div>
       <div class="mails">${Object.keys(MAILS).map(mailCard).join('')}</div>`;
+  }
+  /* първата поръчка на клиента (същият телефон или имейл) до 30 дни след писмото */
+  function orderedAfter(x) {
+    const from = orderById(x.order_id), ph = from ? phoneKey(from.phone) : '', em = String(x.email).trim().toLowerCase(), t = Date.parse(x.created_at);
+    return S.orders.filter(o => { const at = Date.parse(o.created_at); return o.status !== 'cancelled' && at > t && at <= t + 30 * 864e5
+      && ((ph.length === 9 && phoneKey(o.phone) === ph) || String(o.email || '').trim().toLowerCase() === em); }).sort((a, b) => (a.created_at < b.created_at ? -1 : 1))[0];
   }
   function mailFacts(k) {
     const sent = mailSent(k), month = Date.now() - 30 * 864e5, out = [];
     out.push(['Пратени', num(sent.length)], ['За 30 дни', num(sent.filter(x => Date.parse(x.created_at) >= month).length)]);
     const failed = S.mailLog.filter(x => x.kind === k && x.status === 'failed').length;
     if (k === 'invite') { const w = inviteStats().mail.won; out.push(['Довели до отзив', num(w) + (sent.length ? ' (' + String(pct(w, sent.length)).replace('.', ',') + '%)' : '')]); }
-    if (k === 'voucher' || k === 'thanks') {
+    if (k === 'reminder' || k === 'holiday') {
+      const back = sent.map(orderedAfter).filter(Boolean);
+      out.push(['Поръчали до 30 дни след него', num(back.length) + (sent.length ? ' (' + String(pct(back.length, sent.length)).replace('.', ',') + '%)' : '')], ['Поръчки за', money(back.reduce((a, o) => a + (+o.total || 0), 0))]);
+    }
+    if (k === 'voucher' || k === 'thanks' || k === 'holiday') {
       const used = sent.map(x => codeById(x.code_id)).filter(c => c && c.used_at), sum = used.reduce((a, c) => { const o = orderById(c.used_order_id); return a + (o && o.status !== 'cancelled' ? +o.total || 0 : 0); }, 0);
-      out.push(['Използвани кодове', num(used.length) + (sent.length ? ' (' + String(pct(used.length, sent.length)).replace('.', ',') + '%)' : '')], ['Поръчки с тях', money(sum)]);
+      out.push(['Използвани кодове', num(used.length) + (sent.length ? ' (' + String(pct(used.length, sent.length)).replace('.', ',') + '%)' : '')]);
+      if (k !== 'holiday') out.push(['Поръчки с тях', money(sum)]);
     }
     if (failed) out.push(['Неуспешни', num(failed)]);
     out.push(['Последно', sent.length ? fmtD(sent.reduce((a, x) => (x.created_at > a ? x.created_at : a), '')) : 'още няма']);
@@ -1130,12 +1153,13 @@
     const due = k === 'invite' ? invitesDue().length : 0;
     const extra = k === 'voucher' && !S.rvSet.enabled ? `<p class="mail__warn">Ваучерите за отзив са изключени, затова това писмо сега не тръгва. Включват се от <button class="linkbtn" data-go="codes">Кодове за отстъпка</button>.</p>`
       : due ? `<p class="mail__warn">${on ? 'При следващата проверка ще тръгнат' : 'Ако го пуснете, при следващата проверка ще тръгнат'} покани за ${num(due)} ${due === 1 ? 'поръчка' : 'поръчки'}.</p>` : '';
-    return `<article class="card mail${on ? '' : ' mail--off'}${k === 'thanks' ? ' mail--wide' : ''}"><div class="mail__main">
+    const hol = k === 'holiday' && holStatus(on);
+    return `<article class="card mail${on ? '' : ' mail--off'}${MAIL_OFF.includes(k) ? ' mail--wide' : ''}"><div class="mail__main">
         <div class="card__head"><h2>${esc(m.name)}</h2>
           <button class="switch" role="switch" aria-checked="${on}" aria-label="${esc(m.name)}" data-mswitch="${k}"><span>${on ? 'Включено' : 'Спряно'}</span><i></i></button></div>
-        <p class="note">${esc(m.when())}</p>${extra}
+        <p class="note">${esc(m.when())}</p>${extra}${hol ? `<p class="mail__warn">${esc(hol)}</p>` : ''}
         ${mailFacts(k)}
-        ${k === 'thanks' ? thanksBox() : ''}</div>
+        ${k === 'thanks' ? thanksBox() : MAIL_OFF.includes(k) ? editBox(k) : ''}</div>
         <div class="mail__side"><div class="mail__prev">${pv ? `<p class="mail__subj"><small>Тема</small>${esc(pv.subject)}</p>
           <button class="mail__shot" data-mprev="${k}" aria-label="Виж цялото писмо: ${esc(m.name)}"><iframe sandbox="" scrolling="no" tabindex="-1" title="${esc(m.name)}" srcdoc="${esc(pv.html)}"></iframe></button>`
           : `<div class="empty">${S.mailErr ? 'Прегледът не се зареди: ' + esc(S.mailErr) : 'Зареждане на прегледа…'}</div>`}</div>
@@ -1144,17 +1168,104 @@
       </article>`;
   }
   function thanksBox() {
-    const o = thanksOpt(), list = S.mailWait || [], now = Date.now(), ready = list.filter(x => Date.parse(x.due_at) <= now).length;
+    const o = thanksOpt();
     return `<div class="fields2"><label class="field">Отстъпка (%)<input id="thPc" type="number" min="1" max="90" step="1" value="${esc(o.percent)}" /></label>
         <label class="field">Дни без поръчка<input id="thDays" type="number" min="7" max="365" step="1" value="${esc(o.days)}" /></label></div>
       <div class="actions"><button class="btn btn--green btn--sm" data-mthanks>Запази</button></div>
-      ${S.mailWait ? `<details class="tableview"><summary>${list.length ? `Предстоят ${people(list.length)}${ready ? ', от тях ' + num(ready) + ' още при следващата проверка' : ''}` : 'Засега никой не отговаря на условията'}</summary>
-        ${list.length ? `<div class="tablewrap" style="margin:.6rem 0 0"><table><thead><tr><th>Клиент</th><th>Последна поръчка</th><th>Писмо след</th></tr></thead><tbody>${list.map(x =>
-          `<tr><td>${esc(x.customer_name)}<small>${esc(x.email)}</small></td><td>${orderBtn(orderById(x.order_id)) || esc(x.order_code)}<small>${esc(fmtD(x.last_order_at))}</small></td><td>${Date.parse(x.due_at) <= now ? 'готов' : esc(fmtD(x.due_at))}</td></tr>`).join('')}</tbody></table></div>` : ''}</details>` : ''}
+      ${waitBox(S.mailWait)}
       <p class="note">Прескачат се отписаните, клиентите с абонамент и тези с поръчка, която още не е изпратена. Ако клиентът поръча отново, срокът започва отначало.</p>`;
   }
-  function mailPreview(k) {
-    const pv = S.mailPrev && S.mailPrev[k]; if (!pv) return;
+  /* кой предстои да получи писмото и кога */
+  function waitBox(all) {
+    const list = all || [], now = Date.now(), ready = list.filter(x => Date.parse(x.due_at) <= now).length;
+    return all ? `<details class="tableview"><summary>${list.length ? `Предстоят ${people(list.length)}${ready ? ', от тях ' + num(ready) + ' още при следващата проверка' : ''}` : 'Засега никой не отговаря на условията'}</summary>
+        ${list.length ? `<div class="tablewrap" style="margin:.6rem 0 0"><table><thead><tr><th>Клиент</th><th>Последна поръчка</th><th>Писмо след</th></tr></thead><tbody>${list.map(x =>
+          `<tr><td>${esc(x.customer_name)}<small>${esc(x.email)}</small></td><td>${orderBtn(orderById(x.order_id)) || esc(x.order_code)}<small>${esc(fmtD(x.last_order_at))}</small></td><td>${Date.parse(x.due_at) <= now ? 'готов' : esc(fmtD(x.due_at))}</td></tr>`).join('')}</tbody></table></div>` : ''}</details>` : '';
+  }
+  /* празничното писмо: кога тръгва и докога ще стигне до всички (сайтът праща най-много day_room писма на ден, общо с другите) */
+  const HOL_DAYS = 3;
+  const isoAdd = (d, n) => { const x = parseDay(d); x.setDate(x.getDate() + n); return dayKey(x); };
+  const dayTxt = d => d.split('-').reverse().join('.');
+  function holPlan() {
+    const o = holOpt(), i = S.mailInfo || {}, n = (i.holiday || []).length, per = i.day_room || 75, today = dayKey(new Date());
+    if (!o.date) return { o, n };
+    const late = new Date().getHours() >= 20, from = o.date > today ? o.date : late ? isoAdd(today, 1) : today, last = isoAdd(o.date, HOL_DAYS - 1);
+    const first = from === today ? Math.min(i.room == null ? per : i.room, per) : per, days = n <= first ? 1 : 1 + Math.ceil((n - first) / per);
+    return { o, n, per, from, last, today, over: from > last, end: isoAdd(from, days - 1) };
+  }
+  function holStatus(on) {
+    if (!S.mailInfo) return '';
+    const p = holPlan(), sent = S.mailLog.filter(x => x.kind === 'holiday' && x.status === 'sent' && x.campaign === S.mailInfo.campaign).length;
+    if (!p.o.date) return 'Изберете дата на изпращане и запазете.';
+    if (!p.n) return sent ? 'Пратено е на всички: ' + people(sent) + '.' : 'Няма на кого да се прати.';
+    if (p.over) return 'Датата е минала' + (sent ? ', пратено е на ' + people(sent) : '') + '. За да тръгне писмото, сложете нова дата.';
+    const until = p.end > p.last ? 'Лимитът е ' + num(p.per) + ' писма на ден, затова до ' + dayTxt(p.last) + ' няма да стигне до всички.' : p.end === p.from ? 'Всички го получават същия ден.' : 'На ден тръгват най-много ' + num(p.per) + ' писма, последните на ' + dayTxt(p.end) + '.';
+    return (sent ? 'Пратено на ' + people(sent) + ', остават ' + num(p.n) + '. ' : (on ? 'Ще го получат ' : 'Ако го пуснете, ще го получат ') + people(p.n) + ' от ' + dayTxt(p.from) + ' след 9 часа. ') + until;
+  }
+  /* редакторът на подсещането и празничното писмо; незапазеното стои в S.mailDraft, за да не се губи при прерисуване */
+  const editOpt = k => S.mailDraft[k] || (k === 'holiday' ? holOpt() : remOpt());
+  function editBox(k) {
+    if (!S.mailDefs) return S.mailErr ? '' : '<p class="note">Зареждане на текста…</p>';
+    const o = editOpt(k), hol = k === 'holiday', inp = (f, label, attrs) => `<label class="field">${label}<input data-ef="${f}" ${attrs} value="${esc(o[f])}" /></label>`;
+    return `<div class="mail__edit" data-edit="${k}">
+        ${hol ? `<div class="fields2"><label class="field">Празник<select data-ef="holiday">${Object.keys(HOLIDAYS).map(h => `<option value="${h}"${o.holiday === h ? ' selected' : ''}>${HOLIDAYS[h]}</option>`).join('')}</select></label>
+          ${inp('date', 'Дата на изпращане', 'type="date"')}</div>
+        <div class="fields2">${inp('percent', 'Подарък: отстъпка (%)', 'type="number" min="0" max="90" step="1"')}${inp('until', 'Кодът важи до', 'type="date"')}</div>`
+        : `<div class="fields2">${inp('days', 'Дни без поръчка', 'type="number" min="7" max="365" step="1"')}${inp('percent', 'Отстъпка (%), 0 = без код', 'type="number" min="0" max="90" step="1"')}</div>`}
+        ${inp('subject', 'Тема на писмото', 'type="text" maxlength="150"')}
+        ${inp('title', 'Заглавие в писмото', 'type="text" maxlength="150"')}
+        <label class="field">Текст<textarea data-ef="text" rows="${hol ? 6 : 9}" maxlength="3000">${esc(o.text)}</textarea></label>
+        <p class="note">На мястото на <b>{име}</b> излиза малкото име на клиента. Празен ред започва нов абзац. ${hol ? 'Ако зададете отстъпка, под текста сам се добавя кодът с надпис „Подарък за празника“. При 0 писмото е само поздрав. Без дата кодът няма краен срок.' : 'Ако зададете отстъпка, кодът се добавя сам под текста.'}</p>
+        ${inp('button', 'Надпис на бутона', 'type="text" maxlength="40"')}
+        <label class="check"><input type="checkbox" data-ef="products"${o.products ? ' checked' : ''} /> Покажи и първите три продукта от магазина</label>
+        <p class="mail__warn" data-dirty${S.mailDraft[k] ? '' : ' hidden'}>Имате незапазени промени. Клиентите получават последно запазения вариант.</p>
+        <div class="actions"><button class="btn btn--green btn--sm" data-mesave="${k}">Запази</button><button class="btn btn--ghost btn--sm" data-meprev="${k}">Виж как ще изглежда</button><button class="btn btn--ghost btn--sm" data-mereset="${k}">Върни началния текст</button></div>
+      </div>
+      ${hol ? `<p class="note">Прескачат се само отписаните. Всеки код важи за една поръчка. Писмото тръгва между 9 и 20 часа на избраната дата и ако лимитът за деня свърши, продължава още най-много 2 дни.</p>`
+      : waitBox((S.mailInfo || {}).reminder) + `<p class="note">Прескачат се отписаните, клиентите с абонамент и тези с поръчка, която още не е изпратена. Ако клиентът е получил благодарственото писмо, подсещането тръгва най-рано 30 дни след него, а след празничното — 14 дни. При нова поръчка броенето започва отначало.</p>`}`;
+  }
+  const editEl = k => document.querySelector('[data-edit="' + k + '"]');
+  const readEdit = k => { const o = {}; editEl(k).querySelectorAll('[data-ef]').forEach(i => { o[i.dataset.ef] = i.type === 'checkbox' ? i.checked : i.value; }); return o; };
+  function checkEdit(k) {
+    const o = readEdit(k), bad = m => { toast(m); return null; };
+    ['subject', 'title', 'text', 'button'].forEach(f => { o[f] = o[f].trim(); });
+    o.percent = Math.round(+o.percent);
+    if (k === 'reminder') { o.days = Math.round(+o.days); if (!(o.days >= 7 && o.days <= 365)) return bad('Дните трябва да са между 7 и 365'); }
+    if (!(o.percent >= 0 && o.percent <= 90)) return bad('Отстъпката трябва да е между 0 и 90%');
+    if (k === 'holiday') {
+      if (!o.date) return bad('Изберете дата на изпращане');
+      if (o.percent && o.until && o.until <= isoAdd(o.date, HOL_DAYS - 1)) return bad('Кодът трябва да важи поне няколко дни след изпращането');
+    }
+    if (!o.subject) return bad('Напишете тема на писмото');
+    if (!o.title) return bad('Напишете заглавие');
+    if (!o.text) return bad('Напишете текст');
+    if (!o.button) return bad('Напишете надпис на бутона');
+    return o;
+  }
+  function saveEdit(k) {
+    const o = checkEdit(k); if (!o) return;
+    const cur = k === 'holiday' && mailSet(k).enabled && holOpt(), stop = cur && (cur.holiday !== o.holiday || cur.date !== o.date);   /* друг празник или дата → тръгва само ако собственикът пак го пусне */
+    S.mailDraft[k] = null;
+    saveMailSet(k, stop ? { options: o, enabled: false } : { options: o }, stop ? 'Запазено. Писмото е спряно заради новата дата, пуснете го пак с ключа горе.' : 'Запазено', () => { S.mailDraft[k] = o; });
+  }
+  function previewEdit(k, btn) {
+    const o = checkEdit(k); if (!o) return;
+    btn.disabled = true;
+    guard(D.callFunction('emails', '', { action: 'previews', kind: k, draft: o })).then(r => mailPreview(k, r.previews[k])).catch(() => {}).finally(() => { btn.disabled = false; });
+  }
+  const editDefs = (k, o) => mailTexts({}, k === 'holiday' ? S.mailDefs.holiday[o.holiday] : S.mailDefs.reminder);
+  function redraw() { const y = window.scrollY; render(); window.scrollTo(0, y); }
+  function resetEdit(k) { const o = readEdit(k); S.mailDraft[k] = Object.assign(o, editDefs(k, o)); redraw(); }
+  /* друг празник → и неговите дата и текст; ако текстът е променян, първо пита */
+  function nextDay(md) { const y = new Date().getFullYear(), d = y + '-' + md; return d >= dayKey(new Date()) ? d : (y + 1) + '-' + md; }
+  function changeHoliday() {
+    const was = editOpt('holiday'), o = Object.assign(readEdit('holiday'), { until: '' }); o.date = o.holiday === 'xmas' ? nextDay('12-23') : o.holiday === 'newyear' ? nextDay('12-30') : '';
+    const old = editDefs('holiday', was), same = Object.keys(old).every(f => o[f] === old[f]);
+    S.mailDraft.holiday = same || confirm('Да сложа ли готовия текст за „' + HOLIDAYS[o.holiday] + '“?\n\nСега написаният ще се изтрие от полетата. „Отказ“ го оставя.') ? Object.assign(o, editDefs('holiday', o)) : o;
+    redraw();
+  }
+  function mailPreview(k, draft) {
+    const pv = draft || S.mailPrev && S.mailPrev[k]; if (!pv) return;
     openDrawer(`<div class="drawer__head"><div><h2>${esc(MAILS[k].name)}</h2><span class="note">с примерни данни</span></div><button class="drawer__close" data-close-drawer aria-label="Затвори">✕</button></div>
       <p class="mail__subj"><small>Тема</small>${esc(pv.subject)}</p>
       <iframe class="mail__full" sandbox="" title="${esc(MAILS[k].name)}" srcdoc="${esc(pv.html.replace('<head>', '<head><base target="_blank">'))}"></iframe>`);
@@ -1166,6 +1277,10 @@
     if (x.kind === 'invite') {
       const r = S.reviews.filter(v => v.order_id === x.order_id && v.created_at >= x.created_at);
       return r.length ? badge({ r: ['Остави отзив ' + r[0].rating + '/5', 'ok'] }, 'r') : badge({ s: ['Пратено', 'info'] }, 's');
+    }
+    if (x.kind === 'reminder' || x.kind === 'holiday') {
+      const o = orderedAfter(x), c = codeById(x.code_id);
+      return (o ? badge({ o: ['Поръча отново', 'ok'] }, 'o') + `<small>${orderBtn(o)} · ${money(o.total)}</small>` : badge({ s: ['Пратено', 'info'] }, 's')) + (c ? `<small><span class="mono">${esc(c.code)}</span>${c.used_at ? ' · използван' : ''}</small>` : '');
     }
     if (x.kind === 'voucher' || x.kind === 'thanks') {
       const c = codeById(x.code_id), u = c && orderById(c.used_order_id);
@@ -1188,26 +1303,32 @@
   }
   function mailOutView() {
     return `<div class="card"><div class="card__head"><h2>Отписани адреси</h2><small>${num(S.optouts.length)}</small></div>
-        <p class="note">На тези хора не се пращат покани за отзив и благодарствени писма с отстъпка. Потвържденията на поръчките продължават да идват. Клиентът се отписва сам от линка в писмото, а ако ви се обади или ви пише, добавете го тук.</p>
+        <p class="note">На тези хора не се пращат покани за отзив, благодарствени писма, подсещания и празнични писма. Потвържденията на поръчките продължават да идват. Клиентът се отписва сам от линка в писмото, а ако ви се обади или ви пише, добавете го тук.</p>
         <form class="bar" id="optForm" style="margin:1rem 0"><input class="search" type="email" name="email" required maxlength="320" placeholder="Имейл на клиента" aria-label="Имейл на клиента" /><button class="btn btn--green btn--sm">Отпиши</button></form>
         ${S.optouts.length ? `<div class="tablewrap"><table><thead><tr><th>Имейл</th><th>Кога</th><th>Как</th><th></th></tr></thead><tbody>${S.optouts.map(x =>
           `<tr><td>${esc(x.email)}</td><td>${esc(fmtDT(x.created_at))}</td><td>${x.source === 'link' ? 'сам, от писмото' : 'добавен от вас'}</td><td class="num"><button class="btn btn--ghost btn--sm" data-moptdel="${esc(x.id)}">Махни</button></td></tr>`).join('')}</tbody></table></div>`
         : '<div class="empty">Още никой не се е отписал.</div>'}</div>`;
   }
-  function saveMailSet(k, patch, msg) {
+  function saveMailSet(k, patch, msg, undo) {
     const cur = mailSet(k), row = Object.assign({ kind: k, enabled: cur.enabled, options: cur.options || {}, updated_at: new Date().toISOString() }, patch);
     return guard(D.adminUpsert('email_settings', row, 'kind')).then(() => {
       S.mailSets = S.mailSets.filter(x => x.kind !== k).concat(row);
       const y = window.scrollY; renderQuiet(); window.scrollTo(0, y); toast(msg);
-      if (k === 'thanks' || k === 'voucher') loadMail(true);          /* прегледът и списъкът зависят от настройките */
-    }).catch(() => {});
+      if (k === 'voucher' || MAIL_OFF.includes(k)) loadMail(true);          /* прегледът и списъкът зависят от настройките */
+    }).catch(() => { if (undo) undo(); });
   }
   function switchMail(k) {
     const on = !mailSet(k).enabled, m = MAILS[k];
     if (!on && m.off && !confirm(m.off)) return;
-    if (on && k === 'thanks') {
-      const n = (S.mailWait || []).filter(x => Date.parse(x.due_at) <= Date.now()).length;
-      if (!confirm('Да пусна ли благодарственото писмо?\n\n' + (n ? 'При следващата проверка (всяка сутрин около 9:30) ще го ' + (n === 1 ? 'получи 1 клиент' : 'получат ' + num(Math.min(n, 25)) + ' клиенти') + '. ' : '') + 'След това всеки ден го получават новите, които отговарят на условията.')) return;
+    if (on && S.mailDraft[k]) return toast('Първо запазете промените в писмото');
+    if (on && k === 'holiday') {
+      if (!S.mailInfo) return toast('Изчакайте да се заредят данните');
+      const p = holPlan();
+      if (!p.o.date || p.over) return toast('Първо сложете дата на изпращане, която не е минала');
+      if (!confirm('Да пусна ли празничното писмо („' + p.o.subject + '“)?\n\n' + holStatus(true) + (p.from === p.today ? ' Първите тръгват до 15 минути.' : '') + (p.o.percent ? '\n\nВсеки получава личен код за ' + p.o.percent + '% отстъпка' + (p.o.until ? ', който важи до ' + dayTxt(p.o.until) : ' без краен срок') + '.' : ''))) return;
+    } else if (on && MAIL_OFF.includes(k)) {
+      const n = ((k === 'thanks' ? S.mailWait : (S.mailInfo || {}).reminder) || []).filter(x => Date.parse(x.due_at) <= Date.now()).length;
+      if (!confirm('Да пусна ли ' + (k === 'thanks' ? 'благодарственото писмо' : 'подсещането') + '?\n\n' + (n ? 'При следващата проверка (всяка сутрин около 9:30) ще го ' + (n === 1 ? 'получи 1 клиент' : 'получат ' + num(Math.min(n, 25)) + ' клиенти') + '. ' : '') + 'След това всеки ден го получават новите, които отговарят на условията.')) return;
     }
     saveMailSet(k, { enabled: on }, on ? 'Писмото е включено' : 'Писмото е спряно — вече не се праща');
   }
@@ -2352,7 +2473,7 @@
   function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
 
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-view],[data-go],[data-range],[data-order],[data-sub],[data-close-drawer],[data-ofilter],[data-csv],[data-xlsx],[data-ics],[data-cal],[data-deliver],[data-ostatus],[data-onote],[data-oship],[data-odel],[data-sstatus],[data-ssave],[data-sdel],[data-msgread],[data-msgdel],[data-push],[data-install],[data-product],[data-pnew],[data-psave],[data-pdel],[data-plan],[data-plnew],[data-plsave],[data-pldel],[data-bnsave],[data-otab],[data-oper],[data-ocalled],[data-ochecked],[data-rvf],[data-rvsrc],[data-rvst],[data-rvreply],[data-rvdel],[data-rvlink],[data-rvcopy],[data-rvsent],[data-cf],[data-cgen],[data-ccopy],[data-ccopyall],[data-ctoggle],[data-cedit],[data-csave],[data-cdel],[data-cxlsx],[data-rvsetsave],[data-xmsave],[data-mtab],[data-mswitch],[data-mprev],[data-mlog],[data-mkind],[data-mmore],[data-mthanks],[data-moptdel]');
+    const t = e.target.closest('[data-view],[data-go],[data-range],[data-order],[data-sub],[data-close-drawer],[data-ofilter],[data-csv],[data-xlsx],[data-ics],[data-cal],[data-deliver],[data-ostatus],[data-onote],[data-oship],[data-odel],[data-sstatus],[data-ssave],[data-sdel],[data-msgread],[data-msgdel],[data-push],[data-install],[data-product],[data-pnew],[data-psave],[data-pdel],[data-plan],[data-plnew],[data-plsave],[data-pldel],[data-bnsave],[data-otab],[data-oper],[data-ocalled],[data-ochecked],[data-rvf],[data-rvsrc],[data-rvst],[data-rvreply],[data-rvdel],[data-rvlink],[data-rvcopy],[data-rvsent],[data-cf],[data-cgen],[data-ccopy],[data-ccopyall],[data-ctoggle],[data-cedit],[data-csave],[data-cdel],[data-cxlsx],[data-rvsetsave],[data-xmsave],[data-mtab],[data-mswitch],[data-mprev],[data-mlog],[data-mkind],[data-mmore],[data-mthanks],[data-mesave],[data-meprev],[data-mereset],[data-moptdel]');
     if (!t) return;
     const ds = t.dataset;
     if (ds.view || ds.go) { if (ds.go) closeDrawer(); if ('rvall' in ds) { S.revFilter = 'all'; S.revSrc = 'all'; } if ('gifttab' in ds) S.orderTab = 'gift'; S.view = ds.view || ds.go; try { history.replaceState(null, '', '#' + S.view); } catch (err) {} render(); window.scrollTo(0, 0); }
@@ -2434,6 +2555,9 @@
     else if (ds.mkind) { S.mailKind = ds.mkind; S.mailMax = 100; render(); }
     else if ('mmore' in ds) { S.mailMax += 200; const y = window.scrollY; render(); window.scrollTo(0, y); }
     else if ('mthanks' in ds) saveThanks();
+    else if (ds.mesave) saveEdit(ds.mesave);
+    else if (ds.meprev) previewEdit(ds.meprev, t);
+    else if (ds.mereset) resetEdit(ds.mereset);
     else if (ds.moptdel) { const x = S.optouts.find(v => v.id === ds.moptdel); if (x && confirm('Да махна ли ' + x.email + ' от отписаните? Клиентът пак ще може да получава покани и отстъпки.')) guard(D.remove('email_optouts', x.id)).then(() => { S.optouts = S.optouts.filter(v => v.id !== x.id); render(); loadMail(true); toast('Адресът е махнат от отписаните'); }); }
   });
   document.addEventListener('keydown', e => {
@@ -2472,6 +2596,11 @@
         <p class="login__error" id="pwError" role="alert" hidden></p>
         <div class="actions"><button type="submit" class="btn btn--primary btn--sm">Запази новата парола</button></div>
       </form>`);
+  });
+  document.addEventListener('input', e => {
+    const box = e.target.closest && e.target.closest('[data-edit]'); if (!box) return;
+    if (e.target.dataset.ef === 'holiday') return changeHoliday();
+    S.mailDraft[box.dataset.edit] = readEdit(box.dataset.edit); box.querySelector('[data-dirty]').hidden = false;
   });
   document.addEventListener('submit', e => {
     if (e.target.id !== 'optForm') return;

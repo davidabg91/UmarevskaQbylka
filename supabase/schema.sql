@@ -857,3 +857,129 @@ select cron.schedule('thanks-vouchers', '30 7 * * *', $job$
     timeout_milliseconds := 60000
   );
 $job$);
+
+-- ============================================================================
+--  Писмо „Подсещане“ (reminder): маркетинг имейл до всеки, който p_days дни не е поръчвал, със или без отзив.
+--  Собственикът редактира в панела темата, заглавието, текста, бутона, дните и отстъпката (0 = без код):
+--  email_settings.options {days, percent, subject, title, text, button, products}. Липсващ текст = този от шаблона.
+-- ============================================================================
+alter table public.email_settings drop constraint if exists email_settings_kind_check;
+alter table public.email_settings add constraint email_settings_kind_check check (kind in ('order', 'withdrawal', 'invite', 'voucher', 'thanks', 'reminder'));
+alter table public.email_settings drop constraint if exists email_settings_options_check;
+alter table public.email_settings add constraint email_settings_options_check check (jsonb_typeof(options) = 'object' and char_length(options::text) <= 8000);
+alter table public.email_log drop constraint if exists email_log_kind_check;
+alter table public.email_log add constraint email_log_kind_check check (kind in ('order', 'withdrawal', 'invite', 'voucher', 'thanks', 'reminder'));
+alter table public.discount_codes drop constraint if exists discount_codes_source_check;
+alter table public.discount_codes add constraint discount_codes_source_check check (source in ('admin', 'review', 'thanks', 'reminder'));
+insert into public.email_settings (kind, enabled, options) values ('reminder', false, '{"percent": 0, "days": 50}') on conflict (kind) do nothing;
+create unique index if not exists discount_codes_reminder_order on public.discount_codes (order_id) where source = 'reminder';
+-- едно подсещане след всяка последна поръчка: записът в дневника е и ключалка срещу двойно пращане
+create unique index if not exists email_log_reminder_once on public.email_log (order_id) where kind = 'reminder' and status in ('sending', 'sent');
+
+-- Кой получава подсещането. Един клиент = същият телефон ИЛИ същият имейл; връща и тези, на които срокът още тече.
+-- Не влизат: вече подсетени след тази поръчка, отписани, с чакаща поръчка, с абонамент, с последна поръчка преди
+-- повече от p_days + 180 дни. Ако клиентът е получил благодарственото писмо, подсещането идва най-рано 30 дни след него, а след празничното — 14 дни.
+create or replace function public.um_reminder_candidates(p_days int default 50)
+returns table (order_id uuid, order_code text, customer_name text, email text, last_order_at timestamptz, due_at timestamptz)
+language sql stable security definer set search_path = public as $$
+  with o as (
+    select x.id, x.code, x.created_at, x.status, x.customer_name, nullif(lower(btrim(x.email)), '') as em,
+           case when length(x.d) >= 9 then right(x.d, 9) end as ph
+    from (select *, regexp_replace(coalesce(phone, ''), '\D', '', 'g') as d from public.orders) x
+    where x.status <> 'cancelled'
+  ),
+  mine as (select distinct k.em as who, o.* from (select distinct em, ph from o where em is not null) k join o on o.em = k.em or o.ph = k.ph),
+  latest as (select distinct on (who) who, id, code, created_at from mine order by who, created_at desc),
+  contact as (select distinct on (em) em, customer_name, created_at from o where em is not null order by em, created_at desc),
+  people as (
+    select distinct on (l.id) l.id, l.code, c.customer_name, c.em, l.created_at
+    from latest l join contact c on c.em = l.who order by l.id, c.created_at desc
+  )
+  select p.id, p.code, p.customer_name, p.em, p.created_at,
+         greatest(p.created_at + make_interval(days => p_days),
+                  (select max(e.created_at + case e.kind when 'holiday' then interval '14 days' else interval '30 days' end)
+                     from public.email_log e join mine m on lower(e.email) = m.em
+                    where m.who = p.em and e.kind in ('thanks', 'holiday') and e.status = 'sent' and e.created_at > p.created_at))
+  from people p
+  where p.created_at > now() - make_interval(days => p_days + 180)
+    and not exists (select 1 from mine m where m.who = p.em and m.status in ('new', 'confirmed'))
+    and not exists (select 1 from public.email_optouts u join mine m on m.em = u.email where m.who = p.em)
+    and not exists (select 1 from public.email_log e where e.order_id = p.id and e.kind = 'reminder' and e.status in ('sending', 'sent'))
+    and (select count(*) from public.email_log e where e.order_id = p.id and e.kind = 'reminder' and e.status = 'failed') < 3
+    and not exists (select 1 from public.subscriptions s join mine m
+                      on lower(btrim(s.email)) = m.em or right(regexp_replace(coalesce(s.phone, ''), '\D', '', 'g'), 9) = m.ph
+                     where m.who = p.em and s.status in ('new', 'active'))
+  order by p.created_at
+$$;
+revoke all on function public.um_reminder_candidates(int) from public, anon, authenticated;
+grant execute on function public.um_reminder_candidates(int) to service_role;
+
+-- всяка сутрин, 5 минути след благодарственото писмо; спряно в панела → функцията не прави нищо
+select cron.unschedule(jobid) from cron.job where jobname = 'reminder-emails';
+select cron.schedule('reminder-emails', '35 7 * * *', $job$
+  select net.http_post(
+    url := 'https://cjxmwgnxxxteoodtqjsp.supabase.co/functions/v1/emails',
+    headers := '{"Content-Type":"application/json"}'::jsonb,
+    body := '{"action":"reminder"}'::jsonb,
+    timeout_milliseconds := 60000
+  );
+$job$);
+
+-- ============================================================================
+--  Празнично писмо (holiday): поздрав до всички клиенти с имейл, по желание с код за отстъпка като подарък.
+--  email_settings.options {holiday: xmas|newyear|other, date, until, percent, subject, title, text, button, products}.
+--  campaign = кой празник (напр. xmas-2026): един адрес получава едно писмо за празник. Тръгва от избраната дата,
+--  на части (Resend приема 100 писма на ден за целия акаунт), най-много 3 дни.
+-- ============================================================================
+alter table public.email_settings drop constraint if exists email_settings_kind_check;
+alter table public.email_settings add constraint email_settings_kind_check check (kind in ('order', 'withdrawal', 'invite', 'voucher', 'thanks', 'reminder', 'holiday'));
+alter table public.email_log drop constraint if exists email_log_kind_check;
+alter table public.email_log add constraint email_log_kind_check check (kind in ('order', 'withdrawal', 'invite', 'voucher', 'thanks', 'reminder', 'holiday'));
+alter table public.email_log add column if not exists campaign text check (char_length(campaign) <= 40);
+alter table public.discount_codes drop constraint if exists discount_codes_source_check;
+alter table public.discount_codes add constraint discount_codes_source_check check (source in ('admin', 'review', 'thanks', 'reminder', 'holiday'));
+alter table public.discount_codes add column if not exists campaign text check (char_length(campaign) <= 40);
+insert into public.email_settings (kind, enabled, options) values ('holiday', false, '{"holiday": "xmas", "percent": 5}') on conflict (kind) do nothing;
+create unique index if not exists email_log_holiday_once on public.email_log (campaign, lower(email)) where kind = 'holiday' and status in ('sending', 'sent');
+create unique index if not exists discount_codes_holiday_order on public.discount_codes (campaign, order_id) where source = 'holiday';
+
+-- Кой още не е получил поздрава за този празник: всеки с неотказана поръчка от последните 2 години, без отписаните.
+-- Един клиент = същият телефон ИЛИ същият имейл; неуспешните опити отиват накрая, след 5 спират.
+create or replace function public.um_holiday_candidates(p_campaign text)
+returns table (order_id uuid, order_code text, customer_name text, email text, last_order_at timestamptz)
+language sql stable security definer set search_path = public as $$
+  with o as (
+    select x.id, x.code, x.created_at, x.customer_name, nullif(lower(btrim(x.email)), '') as em,
+           case when length(x.d) >= 9 then right(x.d, 9) end as ph
+    from (select *, regexp_replace(coalesce(phone, ''), '\D', '', 'g') as d from public.orders) x
+    where x.status <> 'cancelled' and x.created_at > now() - interval '2 years'
+  ),
+  mine as (select distinct k.em as who, o.* from (select distinct em, ph from o where em is not null) k join o on o.em = k.em or o.ph = k.ph),
+  latest as (select distinct on (who) who, id, code, created_at from mine order by who, created_at desc),
+  contact as (select distinct on (em) em, customer_name, created_at from o where em is not null order by em, created_at desc),
+  people as (
+    select distinct on (l.id) l.id, l.code, c.customer_name, c.em, l.created_at
+    from latest l join contact c on c.em = l.who order by l.id, c.created_at desc
+  ),
+  tries as (
+    select p.*, (select count(*) from public.email_log e where e.kind = 'holiday' and e.campaign = p_campaign and e.status = 'failed' and lower(e.email) = p.em) as fails
+    from people p
+    where not exists (select 1 from public.email_optouts u join mine m on m.em = u.email where m.who = p.em)
+      and not exists (select 1 from public.email_log e join mine m on lower(e.email) = m.em
+                       where m.who = p.em and e.kind = 'holiday' and e.campaign = p_campaign and e.status in ('sending', 'sent'))
+  )
+  select id, code, customer_name, em, created_at from tries where fails < 5 order by fails, created_at desc
+$$;
+revoke all on function public.um_holiday_candidates(text) from public, anon, authenticated;
+grant execute on function public.um_holiday_candidates(text) to service_role;
+
+-- на 15 минути през деня; спряно, друга дата или достигнат дневен лимит → функцията не прави нищо
+select cron.unschedule(jobid) from cron.job where jobname = 'holiday-emails';
+select cron.schedule('holiday-emails', '10,25,40,55 7-17 * * *', $job$
+  select net.http_post(
+    url := 'https://cjxmwgnxxxteoodtqjsp.supabase.co/functions/v1/emails',
+    headers := '{"Content-Type":"application/json"}'::jsonb,
+    body := '{"action":"holiday"}'::jsonb,
+    timeout_milliseconds := 120000
+  );
+$job$);

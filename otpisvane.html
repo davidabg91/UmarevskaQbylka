@@ -30,7 +30,7 @@
     <img src="img/logo.webp" alt="Умаревска Ябълка" width="640" height="466" />
     <div id="box" aria-live="polite">
       <h1>Отписване от имейли</h1>
-      <p>Няма да ви пращаме повече писма с отстъпки и покани за отзив.</p>
+      <p>Няма да ви пращаме повече реклами, отстъпки и покани за отзив.</p>
       <p>Потвържденията на поръчките ви ще продължат да идват.</p>
       <button type="button" id="go">Отпишете ме</button>
     </div>
@@ -49,7 +49,7 @@
         fetch(base + '/functions/v1/emails', {
           method: 'POST', headers: { 'Content-Type': 'application/json', apikey: String(C.supabaseKey || '') },
           body: JSON.stringify({ action: 'unsubscribe', id: id })
-        }).then(function (r) { if (!r.ok) throw 0; show('Готово, отписахме ви', 'Няма да получавате повече отстъпки и покани за отзив от нас.'); })
+        }).then(function (r) { if (!r.ok) throw 0; show('Готово, отписахме ви', 'Няма да получавате повече реклами, отстъпки и покани за отзив от нас.'); })
           .catch(function () { show('Не успяхме да ви отпишем', help); });
       });
     })();

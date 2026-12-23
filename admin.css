@@ -416,6 +416,8 @@ table.codes .linkbtn{font-size:.78rem;color:var(--green)}
 .mail__facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:.7rem .9rem;margin:0;padding:.8rem .95rem;border-radius:14px;background:var(--cream-2)}
 .mail__facts dt{font-size:.76rem;font-weight:700;color:var(--muted)}
 .mail__facts dd{margin:0;font-weight:800;font-size:.95rem;font-variant-numeric:tabular-nums}
+.mail__edit{display:flex;flex-direction:column;gap:.9rem}
+.mail__edit textarea{line-height:1.5}
 .mail__warn{font-size:.86rem;font-weight:600;padding:.65rem .85rem;border-radius:12px;background:#fff5dc;border:1px solid color-mix(in srgb,var(--gold) 60%,#fff)}
 .mail__prev{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#fff}
 .mail__subj{padding:.65rem .9rem;font-weight:700;font-size:.9rem;line-height:1.35}
