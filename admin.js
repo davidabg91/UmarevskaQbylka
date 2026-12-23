@@ -2315,7 +2315,7 @@
     const row = s => { const o = ord(s.order_id), h = s.cancelled_at ? heir(s) : null; return `<tr class="rowlink${s.cancelled_at ? ' ship--off' : ''}" ${o ? `data-sorder="${esc(o.id)}"` : ''} tabindex="0">
             <td>${esc(fmtDT(s.created_at))}</td>
             <td>${o ? esc(o.customer_name) + `<small class="mono">${esc(o.code)}</small>` : '<span class="note">изтрита поръчка</span>'}</td>
-            <td>${esc(COURIER[s.courier] || s.courier)}<small class="mono">${esc(s.number)}${s.env === 'demo' ? ' · тест' : ''}${s.manual ? ' · ръчно' : ''}</small></td>
+            <td class="shipco">${logo(s.courier)}<small class="mono">${esc(s.number)}${s.env === 'demo' ? ' · тест' : ''}${s.manual ? ' · ръчно' : ''}</small></td>
             <td>${shipBadge(s)}${s.cancelled_at ? `<small>${h ? 'заменена с ' + esc(COURIER[h.courier] || h.courier) + ' № <span class="mono">' + esc(h.number) + '</span>' : 'без нова товарителница'}</small>` : s.events && s.events.length ? `<small>${esc(s.events[s.events.length - 1].place || '')}</small>` : ''}</td>
             <td class="num">${s.cod_amount ? money(s.cod_amount) : '—'}</td><td class="num">${s.price != null ? cur(s.price, s.currency) : '—'}</td></tr>`; };
     return officeWaitCard(officeWaits()) + stuckCard(stuckShips()) + `${setup ? `<div class="card remind"><div class="card__head"><h2>Свържете куриерите</h2><button class="btn btn--green btn--sm" data-scfg>Настройки на куриерите</button></div>
@@ -2732,6 +2732,20 @@
 
   $('#refreshBtn').addEventListener('click', () => loadAll().then(() => toast('Данните са обновени')));
 
+  /* менюто на компютър: светлата плочка се плъзга до избрания таб; ако табовете не се побират по височина, краят избледнява */
+  function sidePaint(follow) {
+    const nav = $('#nav'), pill = $('.side__pill', nav), act = $('button.active', nav);
+    if (!pill || !act || !act.offsetHeight || getComputedStyle(pill).display === 'none') return;
+    const extra = nav.classList.contains('can-scroll') ? 26 : 0;
+    nav.classList.toggle('can-scroll', nav.scrollHeight - extra > nav.clientHeight + 2);
+    pill.style.height = act.offsetHeight + 'px'; pill.style.transform = 'translateY(' + act.offsetTop + 'px)';
+    if (follow && nav.scrollHeight > nav.clientHeight + 2 && (act.offsetTop < nav.scrollTop || act.offsetTop + act.offsetHeight > nav.scrollTop + nav.clientHeight - 30))
+      nav.scrollTop = act.offsetTop - nav.clientHeight / 2;
+    if (!nav.classList.contains('has-pill')) requestAnimationFrame(() => nav.classList.add('has-pill'));
+  }
+  if ('ResizeObserver' in window) new ResizeObserver(() => sidePaint()).observe($('#nav'));
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => sidePaint());
+
   /* ====================================================================== рисуване */
   function render() {
     const views = { home: viewHome, orders: viewOrders, ships: viewShips, subs: viewSubs, calendar: viewCalendar, messages: viewMessages, reviews: viewReviews, codes: viewCodes, emails: viewEmails, xmas: viewXmas, stats: viewStats, carts: viewCarts, products: viewProducts, plans: viewPlans };
@@ -2740,6 +2754,7 @@
     $$('#nav button').forEach(b => b.classList.toggle('active', b.dataset.view === S.view));
     const navEl = document.getElementById('nav'), act = navEl && navEl.querySelector('button.active');      /* на телефон: избраният таб да се вижда в лентата */
     if (act && navEl.scrollWidth > navEl.clientWidth) navEl.scrollTo({ left: Math.max(0, act.offsetLeft - navEl.offsetLeft - 44), behavior: 'smooth' });
+    sidePaint(true);
     const badges = { orders: S.orders.filter(o => o.status === 'new').length + giftDue().filter(o => o.status !== 'new').length, subs: S.subs.filter(s => s.status === 'new').length,
                      messages: S.msgs.filter(m => m.status === 'new').length, reviews: S.reviews.filter(r => r.status === 'pending').length, calendar: reminders().filter(x => x.late || x.today).length,
                      ships: S.shipments.filter(s => s.final && !s.delivered_at && !s.cancelled_at && s.env !== 'demo').length + officeWaits().length + stuckShips().length };

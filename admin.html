@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="admin.css?v=23" />
+  <link rel="stylesheet" href="admin.css?v=24" />
   <link rel="icon" type="image/png" href="img/favicon.png" />
   <link rel="manifest" href="admin.webmanifest" />
   <link rel="apple-touch-icon" href="img/app-192.png" />
@@ -61,28 +61,37 @@
       <a class="side__brand" href="index.html" title="Към сайта">
         <img src="img/logo.webp" alt="Умаревска Ябълка" width="640" height="466" />
       </a>
-      <nav class="side__nav" id="nav">
-        <button data-view="home" class="active"><span>Табло</span></button>
-        <button data-view="orders"><span>Поръчки</span><i data-badge="orders"></i></button>
-        <button data-view="ships"><span>Пратки</span><i data-badge="ships"></i></button>
-        <button data-view="subs"><span>Абонаменти</span><i data-badge="subs"></i></button>
-        <button data-view="calendar"><span>Доставки</span><i data-badge="calendar"></i></button>
-        <button data-view="messages"><span>Запитвания</span><i data-badge="messages"></i></button>
-        <button data-view="reviews"><span>Отзиви</span><i data-badge="reviews"></i></button>
-        <button data-view="codes"><span>Кодове за отстъпка</span></button>
-        <button data-view="emails"><span>Имейли</span></button>
-        <button data-view="products"><span>Продукти и промоции</span></button>
-        <button data-view="plans"><span>Планове</span></button>
-        <button data-view="stats"><span>Статистика</span></button>
-        <button data-view="carts"><span>Изоставени кошници</span></button>
-        <button data-view="xmas" data-new-until="xmas"><span>Коледа</span><b class="nav-new" hidden>НОВО</b></button>
+      <nav class="side__nav" id="nav" aria-label="Меню на панела">
+        <button data-view="home" class="active"><svg class="side__ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7.5" height="9" rx="2"/><rect x="13.5" y="3" width="7.5" height="5.5" rx="2"/><rect x="13.5" y="12" width="7.5" height="9" rx="2"/><rect x="3" y="15.5" width="7.5" height="5.5" rx="2"/></svg><span>Табло</span></button>
+        <div class="side__grp" role="group" aria-labelledby="cap_sales"><span class="side__cap" id="cap_sales">Продажби</span>
+          <button data-view="orders"><svg class="side__ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg><span>Поръчки</span><i data-badge="orders"></i></button>
+          <button data-view="ships"><svg class="side__ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 17V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h2"/><path d="M9 17h6"/><path d="M14 8h4l3.6 4.4a2 2 0 0 1 .4 1.2V16a1 1 0 0 1-1 1h-2"/><circle cx="7" cy="17.5" r="2"/><circle cx="17" cy="17.5" r="2"/></svg><span>Пратки</span><i data-badge="ships"></i></button>
+          <button data-view="subs"><svg class="side__ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m17 2 4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="m7 22-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg><span>Абонаменти</span><i data-badge="subs"></i></button>
+          <button data-view="calendar"><svg class="side__ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M8 2v4M16 2v4M3 10h18"/><path d="m9 16 2 2 4-4"/></svg><span>Доставки</span><i data-badge="calendar"></i></button>
+        </div>
+        <div class="side__grp" role="group" aria-labelledby="cap_people"><span class="side__cap" id="cap_people">Клиенти</span>
+          <button data-view="messages"><svg class="side__ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg><span>Запитвания</span><i data-badge="messages"></i></button>
+          <button data-view="reviews"><svg class="side__ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.6 2.9 5.9 6.5.9-4.7 4.6 1.1 6.5-5.8-3.1-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9Z"/></svg><span>Отзиви</span><i data-badge="reviews"></i></button>
+          <button data-view="codes"><svg class="side__ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="m15 9-6 6M9.2 9.2h.01M14.8 14.8h.01"/></svg><span>Кодове за отстъпка</span></button>
+          <button data-view="emails"><svg class="side__ico" viewBox="0 0 24 24" aria-hidden="true"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg><span>Имейли</span></button>
+        </div>
+        <div class="side__grp" role="group" aria-labelledby="cap_shop"><span class="side__cap" id="cap_shop">Магазин</span>
+          <button data-view="products"><svg class="side__ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.94c1.5 0 2.75 1.06 4 1.06 3 0 6-8 6-12.22A4.91 4.91 0 0 0 17 5c-2.22 0-4 1.44-5 2-1-.56-2.78-2-5-2a4.9 4.9 0 0 0-5 4.78C2 14 5 22 8 22c1.25 0 2.5-1.06 4-1.06Z"/><path d="M10 2c1 .5 2 2 2 5"/></svg><span>Продукти и промоции</span></button>
+          <button data-view="plans"><svg class="side__ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg><span>Планове</span></button>
+          <button data-view="xmas" data-new-until="xmas"><svg class="side__ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m17 14 3 3.3a1 1 0 0 1-.7 1.7H4.7a1 1 0 0 1-.7-1.7L7 14h-.3a1 1 0 0 1-.7-1.7L9 9h-.2A1 1 0 0 1 8 7.3L12 3l4 4.3a1 1 0 0 1-.8 1.7H15l3 3.3a1 1 0 0 1-.7 1.7Z"/><path d="M12 22v-3"/></svg><span>Коледа</span><b class="nav-new" hidden>НОВО</b></button>
+        </div>
+        <div class="side__grp" role="group" aria-labelledby="cap_stats"><span class="side__cap" id="cap_stats">Отчети</span>
+          <button data-view="stats"><svg class="side__ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M8 17v-4M13 17V8M18 17v-6"/></svg><span>Статистика</span></button>
+          <button data-view="carts"><svg class="side__ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2 2h2.6l2.7 12.4a2 2 0 0 0 2 1.6h8.9a2 2 0 0 0 2-1.6L22 7H5.7"/></svg><span>Изоставени кошници</span></button>
+        </div>
+        <span class="side__pill" aria-hidden="true"></span>
       </nav>
       <button type="button" class="nav-hint" id="navHint" hidden aria-label="Ново в менюто: плъзнете надясно">НОВО <span aria-hidden="true">›</span></button>
       <div class="side__foot">
-        <span class="side__user" id="userEmail"></span>
+        <span class="side__who"><svg class="side__ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg><span class="side__user" id="userEmail"></span></span>
         <button class="linkbtn" id="seedBtn" hidden>Зареди примерни данни</button>
-        <button class="linkbtn" id="pwBtn">Смяна на парола</button>
-        <button class="linkbtn" id="logoutBtn">Изход</button>
+        <button class="linkbtn" id="pwBtn"><svg class="side__ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>Смяна на парола</button>
+        <button class="linkbtn" id="logoutBtn"><svg class="side__ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>Изход</button>
       </div>
     </aside>
 
@@ -114,6 +123,6 @@
   <script src="config.js?v=4"></script>
   <script src="um-data.js?v=7"></script>
   <script src="um-xlsx.js?v=1"></script>
-  <script src="admin.js?v=38"></script>
+  <script src="admin.js?v=39"></script>
 </body>
 </html>
