@@ -30,6 +30,9 @@
   const deliveryText = o => o.delivery === 'pickup' ? 'Вземане от обект: ' + (o.pickup_place || '—')
     : o.delivery === 'office' ? (COURIER[o.courier] || 'Куриер') + ' — до офис' + (o.city ? ', ' + o.city : '')
     : (COURIER[o.courier] || 'Куриер') + ' — до адрес' + (o.city ? ', ' + o.city : '');
+  /* същото за екрана: вместо името на куриера — логото му (в Excel файловете остава с думи) */
+  const deliveryHtml = o => o.delivery === 'pickup' || !COURIER[o.courier] ? esc(deliveryText(o))
+    : `<span class="dlv">${logo(o.courier)}${o.delivery === 'office' ? 'до офис' : 'до адрес'}${o.city ? ', ' + esc(o.city) : ''}</span>`;
   const shipText = o => o.delivery === 'pickup' ? 'няма' : o.delivery_price != null ? money(o.delivery_price) : 'уточнява се';
   const badge = (map, st) => { const m = map[st] || [st, 'off']; return `<span class="badge badge--${m[1]}">${esc(m[0])}</span>`; };
 
@@ -309,7 +312,7 @@
     opts = opts || {};
     if (!rows.length) return '<div class="empty">Още няма данни за този период.</div>';
     const max = opts.max || Math.max.apply(null, rows.map(r => r.v)) || 1;
-    return '<div class="hbars">' + rows.map(r => `<div class="hbar" title="${esc(r.label)}"><span class="hbar__label">${esc(r.label)}</span>` +
+    return '<div class="hbars">' + rows.map(r => `<div class="hbar" title="${esc(r.label)}"><span class="hbar__label">${r.html || esc(r.label)}</span>` +
       `<span class="hbar__track"><span class="hbar__fill" style="width:${Math.max(0, r.v / max * 100).toFixed(2)}%"></span></span>` +
       `<span class="hbar__val">${esc(r.text != null ? r.text : num(r.v))}${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</span></div>`).join('') + '</div>';
   }
@@ -384,7 +387,7 @@
     return `<div class="tablewrap"><table><thead><tr><th>Номер</th><th>Дата</th><th>Клиент</th><th>Продукти</th>${gift ? '<th>Изпращане</th>' : ''}<th class="num">Сума</th><th>Статус</th></tr></thead><tbody>` +
       rows.map(o => `<tr class="rowlink" data-order="${esc(o.id)}" tabindex="0"><td class="mono">${esc(o.code)}</td><td>${esc(fmtDT(o.created_at))}</td>
         <td>${esc(o.customer_name)}<small>${esc(o.phone)}</small>${mailMarks(o, idx, ci)}</td>
-        <td>${(o.items || []).map(i => esc(i.name) + ' × ' + esc(i.qty)).join('<br>')}<small>${esc(deliveryText(o))}</small></td>${gift ? `<td>${giftShipBadge(o)}</td>` : ''}
+        <td>${(o.items || []).map(i => esc(i.name) + ' × ' + esc(i.qty)).join('<br>')}<small>${deliveryHtml(o)}</small></td>${gift ? `<td>${giftShipBadge(o)}</td>` : ''}
         <td class="num">${money(o.total)}${o.discount_code ? `<small class="disc-mini" title="код ${esc(o.discount_code)}">−${esc(o.discount_percent)}% код</small>` : ''}</td><td>${badge(ORDER_ST, o.status)}${shipMini(o)}</td></tr>`).join('') + '</tbody></table></div>';
   }
   /* какво е пратено на клиента: имейл с потвърждение, имейл с покана за отзив,
@@ -492,7 +495,7 @@
     if (!due.length) return '';
     return `<div class="card remind"><div class="card__head"><h2>Напомняне: коледни кутии за изпращане</h2><button class="linkbtn" data-go="orders" data-gifttab>Към кутиите</button></div>
       <ul class="remind__list">${due.slice(0, 12).map(o => `<li class="remind__item"><span class="remind__date">${giftShipBadge(o)}</span>
-        <span class="remind__who"><b>${esc(o.customer_name)} — ${num(giftQty(o))} ${giftQty(o) === 1 ? 'кутия' : 'кутии'}</b><span>${esc(deliveryText(o))} · ${esc(o.phone)} · <span class="mono">${esc(o.code)}</span></span></span>
+        <span class="remind__who"><b>${esc(o.customer_name)} — ${num(giftQty(o))} ${giftQty(o) === 1 ? 'кутия' : 'кутии'}</b><span>${deliveryHtml(o)} · ${esc(o.phone)} · <span class="mono">${esc(o.code)}</span></span></span>
         <button class="btn btn--ghost btn--sm" data-order="${esc(o.id)}">Отвори</button></li>`).join('')}</ul>
       ${due.length > 12 ? `<p class="note">и още ${num(due.length - 12)}</p>` : ''}</div>`;
   }
@@ -599,6 +602,7 @@
     const prods = Object.keys(r.products).map(k => Object.assign({ name: k }, r.products[k])).sort((a, b) => b.revenue - a.revenue);
     const byKg = prods.filter(p => p.kg).sort((a, b) => b.kg - a.kg);
     const CNAME = Object.assign({}, COURIER, { pickup: 'Вземане от обект', other: 'Друг' });
+    const cname = k => COURIER[k] ? `<span class="dlv">${logo(k)}</span>` : esc(CNAME[k] || k);
     const cour = Object.keys(r.couriers).map(k => Object.assign({ k }, r.couriers[k])).sort((a, b) => b.n - a.n);
     const packs = top(r.packs, 8);
     return `<div class="card ostat-bar">
@@ -622,9 +626,9 @@
         <div class="card"><div class="card__head"><h2>Най-много килограми</h2><small>по продукт</small></div>${hbars(byKg.slice(0, 10).map(p => ({ label: p.name, v: p.kg, text: kgText(p.kg), sub: pct(p.kg, r.kg) + '%' })))}</div>
       </div>
       <div class="grid2">
-        <div class="card"><div class="card__head"><h2>Куриери</h2><small>брой поръчки</small></div>${hbars(cour.map(c => ({ label: CNAME[c.k] || c.k, v: c.n, text: num(c.n), sub: pct(c.n, n) + '%' })))}
+        <div class="card"><div class="card__head"><h2>Куриери</h2><small>брой поръчки</small></div>${hbars(cour.map(c => ({ label: CNAME[c.k] || c.k, html: cname(c.k), v: c.n, text: num(c.n), sub: pct(c.n, n) + '%' })))}
           ${cour.length ? `<div class="tablewrap tight" style="margin-top:1rem"><table><thead><tr><th>Куриер</th><th class="num">До офис</th><th class="num">До адрес</th><th class="num">Ср. доставка</th></tr></thead><tbody>` +
-            cour.map(c => `<tr><td>${esc(CNAME[c.k] || c.k)}</td><td class="num">${c.k === 'pickup' ? '—' : num(c.office)}</td><td class="num">${c.k === 'pickup' ? '—' : num(c.address)}</td>
+            cour.map(c => `<tr><td>${cname(c.k)}</td><td class="num">${c.k === 'pickup' ? '—' : num(c.office)}</td><td class="num">${c.k === 'pickup' ? '—' : num(c.address)}</td>
               <td class="num">${c.shipN ? money(c.ship / c.shipN) : '—'}</td></tr>`).join('') + '</tbody></table></div>' : ''}</div>
         <div class="card"><div class="card__head"><h2>Разфасовки</h2><small>брой продадени опаковки</small></div>${hbars(packs.map(p => ({ label: p.k, v: p.v, text: num(p.v) + ' бр.', sub: kgText(parseFloat(p.k) * p.v) })))}</div>
       </div>
@@ -1880,7 +1884,7 @@
           ${o.ship_date ? `<button class="btn btn--ghost btn--sm" data-oship="${esc(o.id)}" data-clear="1">Махни</button>` : ''}</div>
         <p class="note">Напомняне идва в панела и като известие на телефона — предния ден и в деня на изпращане, докато поръчката не стане „Изпратена“.</p></div>` : ''}
       <dl class="kv"><dt>Клиент</dt><dd>${esc(o.customer_name)}</dd>${custHistory(o)}<dt>Телефон</dt><dd>${esc(o.phone)}</dd>${o.email ? `<dt>Имейл</dt><dd>${esc(o.email)}</dd>` : ''}
-        <dt>Получаване</dt><dd>${esc(deliveryText(o))}</dd>
+        <dt>Получаване</dt><dd>${deliveryHtml(o)}</dd>
         ${o.delivery === 'office' ? `<dt>Офис</dt><dd>${esc(o.office_name || '—')}${o.office_code ? ' <span class="note">(код ' + esc(o.office_code) + ')</span>' : ''}</dd>` : ''}
         ${o.delivery === 'address' ? `<dt>Адрес</dt><dd>${esc([o.city, o.address].filter(Boolean).join(', ') || '—')}</dd>` : ''}
         ${o.weight_kg ? `<dt>Тегло</dt><dd>${esc(String(o.weight_kg).replace('.', ','))} кг</dd>` : ''}
@@ -1943,7 +1947,7 @@
   const shipBadge = s => badge({ x: shipState(s) }, 'x');
   function shipMini(o) {
     const s = shipsOf(o.id).find(liveShip);
-    return s ? `<small class="shipmini">${esc(COURIER[s.courier] || s.courier)} · ${esc(shipState(s)[0])}${s.env === 'demo' ? ' (тест)' : ''}</small>` : '';
+    return s ? `<small class="shipmini dlv">${logo(s.courier)}${esc(shipState(s)[0])}${s.env === 'demo' ? ' (тест)' : ''}</small>` : '';
   }
 
   /* --- настройките на куриерите (без паролите — те не излизат от сървъра) --- */

@@ -281,6 +281,10 @@ details.tableview table{margin-top:.6rem}
 .shipco img{display:block;width:auto;height:18px;margin-bottom:.4rem}
 .shipco img.lg-speedy{height:36px;margin:-.6rem 0 -.1rem -.5rem}
 .shipco img.lg-pigeon{height:22px;margin-bottom:.25rem}
+.dlv img{display:inline-block;vertical-align:middle;width:auto;height:13px;margin:-2px .45rem 0 0}
+.dlv img.lg-speedy{height:26px;margin:-6px .2rem -4px -.35rem}
+.dlv img.lg-pigeon{height:17px}
+.shipco img.lg-speedy,.dlv img.lg-speedy{mix-blend-mode:multiply}   /* PNG-то е с бял фон: да не личи върху оцветен ред */
 .shipmini{display:block;margin-top:.3rem;font-size:.76rem;color:var(--muted);font-weight:600}
 td.num .shipmini{text-align:right}
 .mailmarks{display:flex;flex-wrap:wrap;gap:.25rem;margin-top:.35rem}
@@ -486,6 +490,7 @@ table.codes .linkbtn{font-size:.78rem;color:var(--green)}
   .side__nav button>span{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .side__nav button:hover{background:rgba(255,255,255,.07)}
   .side__nav button:focus-visible{outline-offset:-3px;border-radius:14px}
+  .side__nav>button,.side__nav>.side__grp{flex:0 0 auto}   /* да не се сплескват, когато менюто се превърта */
   .side__ico{flex:0 0 auto;width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;opacity:.85;transition:transform .45s var(--ease),color .3s,opacity .3s}
   .side__nav button:hover .side__ico{transform:translateY(-1px) scale(1.1);opacity:1}
   .side__nav button.active{color:var(--ink);font-weight:800}
