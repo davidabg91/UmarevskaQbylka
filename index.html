@@ -34,7 +34,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Manrope:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,500;0,600;0,700;0,800;1,500;1,600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=66" />
+  <link rel="stylesheet" href="styles.css?v=67" />
   <link rel="icon" type="image/png" href="img/favicon.png" />
   <link rel="apple-touch-icon" href="img/apple-touch-icon.png" />
   <!-- Клас inner = преминаване вътре в сайта → входът е завесата с логото, която се вдига нагоре (вместо ябълката).
@@ -75,9 +75,7 @@
 
   <!-- ===== PRELOADER ===== -->
   <div id="preloader" class="preloader">
-    <!-- два цветни канта + завесата: и трите имат „дупка“ с форма на ябълка, която расте -->
-    <i class="preloader__ring preloader__ring--gold" aria-hidden="true"></i>
-    <i class="preloader__ring preloader__ring--red" aria-hidden="true"></i>
+    <!-- ябълката, през която се влиза, се рисува върху платно (script.js → „ЯБЪЛКАТА“) -->
     <div class="preloader__curtain">
       <div class="preloader__content">
         <img src="img/logo.webp" alt="Умаревска Ябълка" class="preloader__logo" width="640" height="466" />
@@ -129,7 +127,7 @@
     <div class="hero__content">
       <span class="hero__eyebrow"><i></i>от с. Умаревци · България</span>
       <h1 class="hero__title" aria-label="Умаревска Ябълка">
-        <span class="hero__line hero__line--hat"><span class="hero__word" data-chars>УМАРЕВСКА<span class="hero__hat" aria-hidden="true"><svg viewBox="0 0 100 84"><defs><linearGradient id="hatRed" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e63a32"/><stop offset="1" stop-color="#a3161b"/></linearGradient><radialGradient id="hatFur" cx=".4" cy=".35" r=".75"><stop offset="0" stop-color="#fffdf8"/><stop offset=".65" stop-color="#f1ebe0"/><stop offset="1" stop-color="#d4cabb"/></radialGradient></defs><path d="M15 62C17 34 37 11 63 10c18-1 29 10 31 27-8-7-18-9-25-5 6 10 10 20 16 30Z" fill="url(#hatRed)"/><path d="M63 10c18-1 29 10 31 27-8-7-18-9-25-5-4-8-9-16-6-22Z" fill="#000" opacity=".12"/><ellipse cx="50" cy="76.5" rx="44" ry="4.5" fill="#3a2a1a" opacity=".28"/><rect x="5" y="56" width="90" height="20" rx="10" fill="url(#hatFur)"/><path d="M15 70.5h70" stroke="#c9c0b3" stroke-width="1.6" stroke-linecap="round" opacity=".55"/><circle cx="93" cy="40" r="9.5" fill="url(#hatFur)"/></svg></span></span></span>
+        <span class="hero__line hero__line--hat"><span class="hero__word" data-chars>УМАРЕВСКА<span class="hero__hat" aria-hidden="true"><img src="img/hero-hat.webp" alt="" width="312" height="252" decoding="sync" /></span></span></span>
         <span class="hero__line"><span class="hero__word hero__word--gold" data-chars>ЯБЪЛКА</span></span>
       </h1>
       <p class="hero__sub">Традиция, опит и качество, създадени с грижа към природата.</p>
@@ -1017,7 +1015,7 @@
   <script src="um-data.js?v=7"></script>
   <script src="um-track.js?v=7"></script>
   <script src="articles.js?v=15"></script>
-  <script src="script.js?v=64"></script>
+  <script src="script.js?v=65"></script>
   <script src="products-pages.js?v=4be1d7d1"></script>
   <script src="um-products.js?v=10"></script>
 </body>

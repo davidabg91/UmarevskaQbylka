@@ -71,6 +71,106 @@ const clamp01 = v => Math.min(1, Math.max(0, v));
   });
 })();
 
+/* ---------- ЯБЪЛКАТА (входната анимация) ----------
+   Кремава завеса с „дупка“ във форма на ябълка и два канта — червен и златен. Рисува се върху едно платно:
+   с CSS маски телефонът прерисуваше три слоя на цял екран на всеки кадър и анимацията насичаше.
+   Връща null, ако браузърът не може — тогава завесата просто избледнява. */
+function appleIris(box) {
+  const EXTRA = 160;                                     /* запас под долния ръб, вж. .preloader в styles.css */
+  const MS = 2050;
+  let c, x, bg, apple, W = 0, H = 0, VW = 0, D = 1, red, gold, size = 0, raf = 0;
+  const cs = getComputedStyle(root), col = (n, d) => cs.getPropertyValue(n).trim() || d;
+  const RED = col('--red', '#c1272d'), GOLD = col('--gold', '#e9b949'), CREAM = col('--cream', '#faf6ef'), CREAM2 = col('--cream-2', '#f3eadb');
+
+  /* същото като linear-gradient(150deg, …) върху целия екран */
+  function slant(stops) {
+    const a = 150 * Math.PI / 180, L = (Math.abs(W * Math.sin(a)) + Math.abs(H * Math.cos(a))) / 2, dx = Math.sin(a) * L, dy = -Math.cos(a) * L;
+    const g = x.createLinearGradient(W / 2 - dx, H / 2 - dy, W / 2 + dx, H / 2 + dy);
+    stops.forEach(s => g.addColorStop(s[0], s[1]));
+    return g;
+  }
+  function setup() {
+    W = box.offsetWidth; H = box.offsetHeight; VW = window.innerWidth;   /* VW е с лентата за превъртане, като vmin/vmax */
+    const full = H + EXTRA;
+    D = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(4e6 / (W * full)));
+    c.width = Math.round(W * D); c.height = Math.round(full * D);
+    c.style.width = W + 'px'; c.style.height = full + 'px';
+    /* фонът на завесата се смята веднъж и после само се копира */
+    bg.width = c.width; bg.height = c.height;
+    const b = bg.getContext('2d');
+    b.setTransform(D, 0, 0, D, 0, 0);
+    b.fillStyle = CREAM2; b.fillRect(0, 0, W, full);
+    b.translate(W / 2, H * .45); b.scale(W * .6, H * .55);
+    const g = b.createRadialGradient(0, 0, 0, 0, 0, 1);
+    g.addColorStop(0, '#fffaf0'); g.addColorStop(.6, CREAM); g.addColorStop(1, CREAM2);
+    b.fillStyle = g; b.beginPath(); b.arc(0, 0, 1, 0, 6.2832); b.fill();
+    red = slant([[0, '#d6383e'], [.55, RED], [1, '#a92026']]);
+    gold = slant([[0, '#f6d77a'], [1, GOLD]]);
+  }
+  /* ябълката е в координати 0–100, а ширината ѝ (w) обхваща 120 единици, центърът е 50,50 */
+  function within(w) {
+    const s = w / 120, p = new Path2D();
+    p.addPath(apple, new DOMMatrix([s, 0, 0, s, W / 2 - 50 * s, H / 2 - 50 * s]));
+    x.clip(p);
+  }
+  function draw(w) {
+    size = w;
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    x.globalCompositeOperation = 'copy'; x.drawImage(bg, 0, 0);
+    if (w < 1) return;
+    /* всяка следваща ябълка е само вътре в предишната: червено → злато → прозрачно */
+    x.save();
+    x.setTransform(D, 0, 0, D, 0, 0);
+    x.globalCompositeOperation = 'source-over';
+    within(w); x.fillStyle = red; x.fillRect(0, 0, W, H + EXTRA);
+    within(w * .9); x.fillStyle = gold; x.fillRect(0, 0, W, H + EXTRA);
+    within(w * .82); x.clearRect(0, 0, W, H + EXTRA);
+    x.restore();
+  }
+
+  /* cubic-bezier като в CSS */
+  const bez = (a, b, c1, d) => t => {
+    let lo = 0, hi = 1, u = t;
+    for (let i = 0; i < 20; i++) { u = (lo + hi) / 2; if (3 * (1 - u) * (1 - u) * u * a + 3 * (1 - u) * u * u * c1 + u * u * u < t) lo = u; else hi = u; }
+    return 3 * (1 - u) * (1 - u) * u * b + 3 * (1 - u) * u * u * d + u * u * u;
+  };
+  const soft = bez(.42, 0, .58, 1);
+  /* [момент, ширина на ябълката, плавност до следващия]: изскача, свива се леко, „вдишва“ и полита към зрителя */
+  const keys = () => {
+    const lo = Math.min(VW, H) / 100, hi = Math.max(VW, H) / 100;
+    return [[.13, 0, bez(.2, .9, .25, 1)], [.36, 52 * lo, soft], [.45, 45 * lo, soft], [.55, 47 * lo, bez(.72, 0, .86, .14)], [1, 350 * hi]];
+  };
+
+  try {
+    c = document.createElement('canvas'); c.className = 'preloader__iris'; c.setAttribute('aria-hidden', 'true');
+    x = c.getContext('2d'); bg = document.createElement('canvas');
+    apple = new Path2D('M50 23C44 15 30 13 21 21C10 31 10 51 18 67C24 79 34 87 43 85C47 84 49 82 50 82C51 82 53 84 57 85C66 87 76 79 82 67C90 51 90 31 79 21C70 13 56 15 50 23Z');
+    apple.addPath(new Path2D('M52 18C65 18 73 10 73 -1C60 -1 52 7 52 18Z'));
+    setup(); draw(0);
+    box.insertBefore(c, box.firstChild);
+    box.classList.add('preloader--cv');
+  } catch (e) { return null; }
+
+  /* смяна на височината (лентите на браузъра) не мести нищо — платното има запас; при завъртане се прави наново */
+  const onResize = () => { if (box.offsetWidth !== W || box.offsetHeight > H + EXTRA || (!raf && box.offsetHeight !== H)) { setup(); draw(size); } };
+  window.addEventListener('resize', onResize, { passive: true });
+  return {
+    play() {
+      const t0 = performance.now();
+      const step = () => {
+        const q = Math.min(1, (performance.now() - t0) / MS), K = keys();
+        let i = 0;
+        while (i < K.length - 2 && q >= K[i + 1][0]) i++;
+        const a = K[i], z = K[i + 1];
+        draw(q <= a[0] ? a[1] : a[1] + (z[1] - a[1]) * a[2]((q - a[0]) / (z[0] - a[0])));
+        if (q < 1) raf = requestAnimationFrame(step);
+      };
+      raf = requestAnimationFrame(step);
+    },
+    remove() { cancelAnimationFrame(raf); window.removeEventListener('resize', onResize); c.remove(); c.width = bg.width = 0; }
+  };
+}
+
 /* ---------- PRELOADER ----------
    Входната анимация (ябълката, после hero) тръгва чак когато всичко нужно за нея е готово: шрифтовете, логото,
    видеото (заредено достатъчно, за да върви без спиране, и вече показва кадри), самата страница и магазинът
@@ -97,6 +197,7 @@ const umAfterIntro = fn => { const w = introBusyUntil - performance.now(); if (w
   /* идваме от друга страница на сайта (класът се слага в <head>) → вместо ябълката се вдига завесата с логото */
   const INNER = root.classList.contains('inner');
   const CAP = heroVideo ? (INNER ? 4000 : 9000) : 3500;
+  const iris = FX && !INNER && preloader ? appleIris(preloader) : null;
 
   function removePreloader() {
     if (loaded) return;
@@ -106,12 +207,14 @@ const umAfterIntro = fn => { const w = introBusyUntil - performance.now(); if (w
     introBusyUntil = performance.now() + introMs;
     document.dispatchEvent(new Event('preloaderDone'));
     /* край на входа: чак тогава излиза лентата за бисквитките (um-track.js) */
-    setTimeout(() => { window.umIntroDone = true; document.dispatchEvent(new Event('introDone')); }, Math.max(introMs, 500));
+    setTimeout(() => { window.umIntroDone = true; root.classList.add('intro-done'); document.dispatchEvent(new Event('introDone')); }, Math.max(introMs, 500));
     if (preloader) {
       preloader.classList.add('fade-out');
+      if (iris) iris.play();
       document.body.classList.remove('loading');
       setTimeout(() => {
         preloader.style.display = 'none';
+        if (iris) iris.remove();
       }, FX ? (INNER ? 1200 : 2150) : 500);
     }
     /* входната анимация на hero тръгва, когато ябълката започне да „полита“ към зрителя (или докато завесата се вдига) */
