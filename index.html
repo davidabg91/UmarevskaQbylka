@@ -145,9 +145,10 @@
   <main class="sheet" id="main">
 
   <!-- ===== КОЛЕДЕН ПОДАРЪК =====
-       Показва се само докато продуктът „Коледна подаръчна кутия“ е включен в панела (script.js → giftSetup).
-       Кутията не стои в магазина — банерът води към страницата ѝ. Преглед без включен продукт: ?gift=preview -->
-  <section class="gift" id="gift" hidden data-pid="1771b64c-ecb6-4f8e-80bd-c0f5f8c4a76d" data-name="Коледна подаръчна кутия (микс)" data-price="22" data-kg="10" aria-labelledby="giftTitle">
+       СПРЯН след Коледа 2026 с атрибута data-off — за да се върне, махнете data-off от реда долу.
+       Без data-off се показва само докато продуктът „Коледна подаръчна кутия“ е включен в панела (script.js → giftSetup).
+       Кутията не стои в магазина — банерът води към страницата ѝ. Преглед и докато е спрян: ?gift=preview -->
+  <section class="gift" id="gift" hidden data-off data-pid="1771b64c-ecb6-4f8e-80bd-c0f5f8c4a76d" data-name="Коледна подаръчна кутия (микс)" data-price="22" data-kg="10" aria-labelledby="giftTitle">
     <div class="gift__panel">
       <span class="gift__snow" aria-hidden="true"></span>
       <svg class="gift__branch" viewBox="0 0 220 120" aria-hidden="true"><g fill="none" stroke-linecap="round"><path d="M4 8C60 22 120 52 214 112" stroke="#2f7d57" stroke-width="3"/><g stroke="#3f9a6c" stroke-width="2.4"><path d="M30 15l-4 26M30 15l22-9M56 25l-6 30M56 25l25-8M84 38l-7 31M84 38l26-6M112 53l-7 31M112 53l27-4M140 69l-6 29M140 69l27-2M168 86l-4 24M168 86l25 0"/></g></g><circle cx="50" cy="55" r="7" fill="#d6383e"/><circle cx="47.500" cy="52.500" r="2" fill="#fff" opacity=".55"/><circle cx="134" cy="98" r="6" fill="#e9b949"/><circle cx="132" cy="96" r="1.700" fill="#fff" opacity=".6"/></svg>
@@ -1015,7 +1016,7 @@
   <script src="um-data.js?v=7"></script>
   <script src="um-track.js?v=7"></script>
   <script src="articles.js?v=15"></script>
-  <script src="script.js?v=65"></script>
+  <script src="script.js?v=66"></script>
   <script src="products-pages.js?v=4be1d7d1"></script>
   <script src="um-products.js?v=10"></script>
 </body>

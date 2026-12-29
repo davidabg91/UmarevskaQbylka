@@ -630,12 +630,13 @@ const imgFb = u => localImg(u) ? ' data-fb="' + String(u).replace(/&/g, '&amp;')
 
   /* --- коледният банер „Подари Коледен подарък“ ---
      Показва се само докато подаръчната кутия е включен продукт в базата. Кутията не стои в магазина:
-     купува се от собствената си страница, към която води банерът. ?gift=preview показва банера и без включен продукт. */
+     купува се от собствената си страница, към която води банерът. С data-off в index.html банерът е спрян (извън сезона),
+     а кутията пак остава извън магазина. ?gift=preview показва банера и докато е спрян. */
   const giftEl = document.getElementById('gift'), giftId = giftEl ? giftEl.dataset.pid : '';
   function giftSetup() {
     const el = giftEl; if (!el || el.dataset.on) return;
     const p = byId.get(giftId);
-    if (!p && !/[?&]gift=preview\b/.test(location.search)) return;
+    if ((!p || 'off' in el.dataset) && !/[?&]gift=preview\b/.test(location.search)) return;
     if (p) {
       el.querySelector('#giftPrice').textContent = fmtNum(priceOf(p));
       if (p.image_url) el.querySelector('.gift__frame img').src = imgSrc(p.image_url);
@@ -665,8 +666,9 @@ const imgFb = u => localImg(u) ? ' data-fb="' + String(u).replace(/&/g, '&amp;')
     });
     if (grid && products && products.length) {
       byId.clear(); products.forEach(p => byId.set(String(p.id), p));
-      grid.innerHTML = products.filter(p => String(p.id) !== giftId).map(card).join('');   /* подаръчната кутия е само в банера */
-      productSchema(products);
+      const shop = products.filter(p => String(p.id) !== giftId);   /* подаръчната кутия не стои в магазина */
+      grid.innerHTML = shop.map(card).join('');
+      productSchema(shop);
       grid.querySelectorAll('.variety').forEach((c, i) => { c.style.viewTransitionName = 'shop-card-' + i; });
       refresh(grid);
     }
