@@ -5,7 +5,11 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const money = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('bg-BG', { maximumFractionDigits: 2 }) + ' €';
+  const money = n => {      /* 5,50 € и 22 € */
+    const v = Math.round((+n || 0) * 100) / 100;
+    return v.toLocaleString('bg-BG', { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 }) + ' €';
+  };
+  const priceText = n => (Math.round((+n || 0) * 100) / 100).toFixed(2).replace('.', ',').replace(/,00$/, '');   /* за полетата за цена */
   const num = n => (+n || 0).toLocaleString('bg-BG');
   const pad = n => String(n).padStart(2, '0');
   const dayKey = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
@@ -1546,10 +1550,10 @@
       </div>
       <div class="fields2">
         <label class="field">Продава се<select id="pSale"><option value="kg"${d.sale_type === 'kg' ? ' selected' : ''}>На килограм (с грамажи)</option><option value="unit"${d.sale_type === 'unit' ? ' selected' : ''}>На брой</option></select></label>
-        <label class="field"><span id="pPriceLbl">Цена</span><input id="pPrice" inputmode="decimal" value="${esc(String(d.price).replace('.', ','))}" /></label>
+        <label class="field"><span id="pPriceLbl">Цена</span><input id="pPrice" inputmode="decimal" value="${esc(priceText(d.price))}" /></label>
       </div>
       <div data-sale="kg"><label class="field">Грамажи за избор (кг, разделени със запетая)<input id="pWeights" value="${esc((d.weights || []).join(', '))}" placeholder="5, 10, 20" /></label>
-        <label class="field">Размери на плода — по един на ред: Име | калибър | цена за 1 кг<textarea id="pSizes" placeholder="Едър | 8,5+ см | 2&#10;Среден | 7,5–8,5 см | 1,80">${esc((d.sizes || []).map(z => (z.name || '') + ' | ' + (z.range || '') + ' | ' + String(z.price == null ? '' : z.price).replace('.', ',')).join('\n'))}</textarea></label>
+        <label class="field">Размери на плода — по един на ред: Име | калибър | цена за 1 кг<textarea id="pSizes" placeholder="Едър | 8,5+ см | 2&#10;Среден | 7,5–8,5 см | 1,80">${esc((d.sizes || []).map(z => (z.name || '') + ' | ' + (z.range || '') + ' | ' + (z.price == null ? '' : priceText(z.price))).join('\n'))}</textarea></label>
         <p class="note">Клиентът избира размера в обявата; първият ред е избран по подразбиране и неговата цена е основната. Оставете празно, ако продуктът е с една цена.</p></div>
       <div data-sale="unit" class="fields2">
         <label class="field">Мерна единица<input id="pUnit" maxlength="20" value="${esc(d.unit_label || 'бр.')}" placeholder="бр." /></label>
@@ -1616,7 +1620,7 @@
     const sized = kg && readSizes().list.length > 0;   /* при размери цената идва от първия ред */
     $('#pPriceLbl').textContent = sized ? 'Цена за 1 кг (€) — от първия размер' : kg ? 'Цена за 1 кг (€)' : 'Цена за 1 бр. (€)';
     $('#pPrice').disabled = sized;
-    if (sized) $('#pPrice').value = String(readSizes().list[0].price).replace('.', ',');
+    if (sized) $('#pPrice').value = priceText(readSizes().list[0].price);
     $$('[data-feat]').forEach(el => { el.hidden = !checked('pFeat'); });
     const price = numOr(val('pPrice'), 0), pr = numOr(val('pPromo'), 0);
     $('#pPromoNote').textContent = pr > 0 ? 'Цена с намалението: ' + money(Math.round(price * (100 - pr)) / 100) + (kg ? ' / кг' : '') + ' вместо ' + money(price) : 'Без промоция.';
@@ -1700,7 +1704,7 @@
       </div>
       <div class="fields2">
         <label class="field">Килограми на месец<input id="plKg" inputmode="decimal" value="${esc(String(d.kg).replace('.', ','))}" /></label>
-        <label class="field">Цена на месец (€)<input id="plPrice" inputmode="decimal" value="${esc(String(d.price).replace('.', ','))}" /></label>
+        <label class="field">Цена на месец (€)<input id="plPrice" inputmode="decimal" value="${esc(priceText(d.price))}" /></label>
       </div>
       <label class="field">Описание<textarea id="plDesc" maxlength="400">${esc(d.description || '')}</textarea></label>
       <label class="field">Предимства — по едно на ред<textarea id="plPerks" style="min-height:110px">${esc((d.perks || []).join('\n'))}</textarea></label>
@@ -1788,12 +1792,12 @@
   /* продукт от каталога → редове за поръчката, със същите имена, описания и цени като в магазина */
   function catalogLines(p) {
     const promo = promoOn(p) ? ' (−' + numText(p.promo_percent) + '%)' : '';
-    if (p.sale_type !== 'kg') { const u = priceNow(p); return [{ id: 'p-' + p.id, name: p.name, meta: numText(u) + ' € / ' + (p.unit_label || 'бр.') + promo, qty: 1, price: u }]; }
+    if (p.sale_type !== 'kg') { const u = priceNow(p); return [{ id: 'p-' + p.id, name: p.name, meta: priceText(u) + ' € / ' + (p.unit_label || 'бр.') + promo, qty: 1, price: u }]; }
     const packs = (Array.isArray(p.weights) ? p.weights : []).map(Number).filter(x => x > 0), sizes = sizesOf(p), out = [];
     (packs.length ? packs : [1]).forEach(kg => (sizes.length ? sizes : [null]).forEach((z, si) => {
       const u = z ? offNow(p, +z.price) : priceNow(p);
       out.push({ id: 'p-' + p.id + '-' + kg + (z ? '-s' + si : ''), name: p.category === 'variety' ? 'Ябълки ' + p.name : p.name,
-        meta: numText(kg) + ' кг' + (z ? ', ' + z.name + (z.range ? ' (' + z.range + ')' : '') : '') + ' · ' + numText(u) + ' €/кг' + promo, qty: 1, price: Math.round(kg * u * 100) / 100 });
+        meta: numText(kg) + ' кг' + (z ? ', ' + z.name + (z.range ? ' (' + z.range + ')' : '') : '') + ' · ' + priceText(u) + ' €/кг' + promo, qty: 1, price: Math.round(kg * u * 100) / 100 });
     }));
     return out;
   }

@@ -28,7 +28,7 @@ const write = (f, s) => fs.writeFileSync(path.join(ROOT, f), s);
 const exists = f => fs.existsSync(path.join(ROOT, f));
 const today = new Date().toISOString().slice(0, 10);
 const MANIFEST = 'products-pages.js';
-const VER = { css: 7, js: 10, rv: 4, ph: 1 };   /* вдигат се при промяна на product.css / um-products.js / um-reviews.js / um-photo.js */
+const VER = { css: 7, js: 11, rv: 4, ph: 1 };   /* вдигат се при промяна на product.css / um-products.js / um-reviews.js / um-photo.js */
 
 function replaceOnce(s, re, to, what) {
   if (!re.test(s)) throw new Error('Шаблонът не съдържа: ' + what);

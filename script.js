@@ -453,7 +453,8 @@ document.querySelectorAll('.variety__order').forEach(function(block){
    Продуктите, абонаментните планове и промоциите се управляват от админ панела.
    Страницата тръгва с вградените в HTML продукти; щом базата отговори, те се заменят с актуалните.
    Ако базата не отговори, остава вграденото съдържание и магазинът продължава да работи. */
-const fmtNum = n => (Math.round((+n || 0) * 100) / 100).toString().replace('.', ',');
+const fmtNum = n => (Math.round((+n || 0) * 100) / 100).toString().replace('.', ',');   /* килограми, проценти, литри */
+const fmtPrice = n => (Math.round((+n || 0) * 100) / 100).toFixed(2).replace('.', ',').replace(/,00$/, '');   /* пари: 5,50 и 22 */
 
 /* Снимките от панела стоят в хранилището на базата, но сайтът зарежда копието им от img/p/
    (tools/build-images.py) — иначе всяко посещение харчи от месечния трафик на базата.
@@ -490,20 +491,20 @@ const imgFb = u => localImg(u) ? ' data-fb="' + String(u).replace(/&/g, '&amp;')
 
   function controls(p) {
     const sizes = sizesOf(p);
-    const sizeBtns = sizes.length ? `<div class="variety__sizes" role="group" aria-label="Размер на плода">${sizes.map((s, i) => `<button class="vs${i ? '' : ' active'}" data-si="${i}"><b>${esc(s.name)}</b><small>${esc(s.range)}</small><small class="vs__p">${fmtNum(priceOf(p, i))} €/кг</small></button>`).join('')}</div>` : '';
+    const sizeBtns = sizes.length ? `<div class="variety__sizes" role="group" aria-label="Размер на плода">${sizes.map((s, i) => `<button class="vs${i ? '' : ' active'}" data-si="${i}"><b>${esc(s.name)}</b><small>${esc(s.range)}</small><small class="vs__p">${fmtPrice(priceOf(p, i))} €/кг</small></button>`).join('')}</div>` : '';
     if (p.sale_type === 'kg') return sizeBtns + `<div class="variety__weights">${weightsOf(p).map((kg, i) => `<button class="vw${i ? '' : ' active'}" data-kg="${kg}">${fmtNum(kg)} кг</button>`).join('')}</div>`;
     return `<div class="qty-select" data-qty><button data-act="dec" aria-label="По-малко">−</button><span><span class="qv">1</span> ${esc(p.unit_label || 'бр.')}</span><button data-act="inc" aria-label="Повече">+</button></div>`;
   }
   function priceHtml(p) {
     const first = p.sale_type === 'kg' ? weightsOf(p)[0] : 1, promo = promoOf(p);
-    return `<span class="variety__price">${promo ? `<s class="variety__old">${fmtNum(first * baseOf(p))} €</s>` : ''}<span class="vp">${fmtNum(first * priceOf(p))}</span> €</span>`;
+    return `<span class="variety__price">${promo ? `<s class="variety__old">${fmtPrice(first * baseOf(p))} €</s>` : ''}<span class="vp">${fmtPrice(first * priceOf(p))}</span> €</span>`;
   }
   /* задължителната информация за храната — вижда се още в картата, преди поръчката */
   const volOf = p => { const v = +p.volume_l; return p.sale_type !== 'kg' && v > 0 ? v : 0; };
   const volLabel = v => v < 1 ? fmtNum(v * 1000) + ' мл' : fmtNum(v) + ' л';
   function legal(p) {
     const a = [];
-    if (volOf(p)) a.push(volLabel(volOf(p)) + ' · ' + fmtNum(priceOf(p) / volOf(p)) + ' €/л');
+    if (volOf(p)) a.push(volLabel(volOf(p)) + ' · ' + fmtPrice(priceOf(p) / volOf(p)) + ' €/л');
     if (p.origin) a.push('Произход: ' + p.origin);
     if (p.sale_type === 'kg' && p.quality_class) a.push('Клас: ' + p.quality_class);
     if (p.varieties) a.push('Сортове: ' + p.varieties);
@@ -563,7 +564,7 @@ const imgFb = u => localImg(u) ? ' data-fb="' + String(u).replace(/&/g, '&amp;')
       <h3>${esc(pl.title)}</h3>
       <p>${esc(pl.description || '')}</p>
       <ul class="sub__perks">${perks.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
-      <div class="sub__price"><strong>${fmtNum(pl.price)} €</strong><span>/ месец</span></div>
+      <div class="sub__price"><strong>${fmtPrice(pl.price)} €</strong><span>/ месец</span></div>
       ${pl.save_note ? `<p class="sub__save">${esc(pl.save_note)}</p>` : ''}
       <button class="btn sub__btn" data-plan="${esc(pl.tier + ' — ' + pl.title)}" data-price="${esc(pl.price)}" data-kg="${esc(pl.kg)}">Абонирай се <svg class="ico"><use href="#i-arrow"/></svg></button>
     </article>`;
@@ -595,8 +596,8 @@ const imgFb = u => localImg(u) ? ' data-fb="' + String(u).replace(/&/g, '&amp;')
     const sAct = cardEl.querySelector('.vs.active'), si = sAct ? +sAct.dataset.si : 0, size = sizesOf(p)[si];
     const unit = priceOf(p, si), promo = promoOf(p);
     const setPrice = mult => {
-      cardEl.querySelector('.vp').textContent = fmtNum(mult * unit);
-      const old = cardEl.querySelector('.variety__old'); if (old) old.textContent = fmtNum(mult * baseOf(p, si)) + ' €';
+      cardEl.querySelector('.vp').textContent = fmtPrice(mult * unit);
+      const old = cardEl.querySelector('.variety__old'); if (old) old.textContent = fmtPrice(mult * baseOf(p, si)) + ' €';
     };
     if (sz) {   /* друг размер → друга цена за килограм; избраният грамаж остава */
       const wAct = cardEl.querySelector('.vw.active');
@@ -618,11 +619,11 @@ const imgFb = u => localImg(u) ? ' data-fb="' + String(u).replace(/&/g, '&amp;')
     if (p.sale_type === 'kg') {
       const act = cardEl.querySelector('.vw.active'), kg = act ? +act.dataset.kg : weightsOf(p)[0];
       addToCart({ id: 'p-' + p.id + '-' + kg + (size ? '-s' + si : ''), type: 'apples', name: p.category === 'variety' ? 'Ябълки ' + p.name : p.name,
-        meta: fmtNum(kg) + ' кг' + (size ? ', ' + sizeLabel(size) : '') + ' · ' + fmtNum(unit) + ' €/кг' + (promo ? ' (−' + fmtNum(promo) + '%)' : ''), icon: '🍎', img: p.image_url || '',
+        meta: fmtNum(kg) + ' кг' + (size ? ', ' + sizeLabel(size) : '') + ' · ' + fmtPrice(unit) + ' €/кг' + (promo ? ' (−' + fmtNum(promo) + '%)' : ''), icon: '🍎', img: p.image_url || '',
         unitPrice: Math.round(kg * unit * 100) / 100, qty: 1, kg: kg });
     } else {
       const n = Math.max(1, +cardEl.querySelector('.qv').textContent || 1);
-      addToCart({ id: 'p-' + p.id, type: 'unit', name: p.name, meta: fmtNum(unit) + ' € / ' + (p.unit_label || 'бр.') + (promo ? ' (−' + fmtNum(promo) + '%)' : ''),
+      addToCart({ id: 'p-' + p.id, type: 'unit', name: p.name, meta: fmtPrice(unit) + ' € / ' + (p.unit_label || 'бр.') + (promo ? ' (−' + fmtNum(promo) + '%)' : ''),
         icon: '🧃', img: p.image_url || '', unitPrice: unit, qty: n, kg: +p.unit_kg || 1 });
     }
     openCart();
@@ -638,7 +639,7 @@ const imgFb = u => localImg(u) ? ' data-fb="' + String(u).replace(/&/g, '&amp;')
     const p = byId.get(giftId);
     if ((!p || 'off' in el.dataset) && !/[?&]gift=preview\b/.test(location.search)) return;
     if (p) {
-      el.querySelector('#giftPrice').textContent = fmtNum(priceOf(p));
+      el.querySelector('#giftPrice').textContent = fmtPrice(priceOf(p));
       if (p.image_url) el.querySelector('.gift__frame img').src = imgSrc(p.image_url);
       const url = window.umProductUrl && window.umProductUrl(p);
       if (url) el.querySelectorAll('a[data-gift]').forEach(a => { a.href = url; });
@@ -742,7 +743,7 @@ function renderCart() {
 
   cartCountEl.textContent = count;
   cartCountEl.classList.toggle('show', count > 0);
-  cartTotalEl.textContent = fmtNum(total);
+  cartTotalEl.textContent = fmtPrice(total);
   checkoutBtn.disabled = cart.length === 0;
 
   cartEmptyEl.style.display = cart.length ? 'none' : 'flex';
@@ -760,7 +761,7 @@ function renderCart() {
             <span>${i.qty}</span>
             <button onclick="changeQty('${i.id}',1)" aria-label="Повече">+</button>
           </div>
-          <span class="cart-item__price">${fmtNum(i.qty * i.unitPrice)} €</span>
+          <span class="cart-item__price">${fmtPrice(i.qty * i.unitPrice)} €</span>
         </div>
         <button class="cart-item__del" onclick="removeFromCart('${i.id}')">Премахни</button>
       </div>
@@ -903,7 +904,7 @@ function cartWeight() {
   return Math.max(1, Math.round(kg * 10) / 10);
 }
 const normCity = s => String(s || '').trim().toLowerCase().replace(/^(гр\.|с\.|град|село)\s*/, '');
-const fmtEur = n => (Math.round(n * 100) / 100).toFixed(2).replace('.', ',').replace(/,00$/, '') + ' €';
+const fmtEur = n => fmtPrice(n) + ' €';
 
 /* Падащо меню под текстово поле: пишеш → излизат съвпадения → избираш (мишка, пръст или стрелки + Enter).
    items() връща [{ key, name, sub }], popular() — какво да се покаже, преди да е написано нещо. */
@@ -980,8 +981,8 @@ function renderOrderForm() {
       <h3>Завършване на поръчката</h3>
       <p>Оставете данни за връзка — ще ви се обадим за потвърждение.</p>
       <ul class="order-form__items">
-        ${cart.map(i => `<li><span>${escHtml(i.name)} <small>${escHtml(i.meta.split(' · ')[0])} × ${i.qty}</small></span><b>${fmtNum(i.qty * i.unitPrice)} €</b></li>`).join('')}
-        <li class="order-form__sum" data-sub><span>Стоки</span><b>${fmtNum(snap.total)} €</b></li>
+        ${cart.map(i => `<li><span>${escHtml(i.name)} <small>${escHtml(i.meta.split(' · ')[0])} × ${i.qty}</small></span><b>${fmtPrice(i.qty * i.unitPrice)} €</b></li>`).join('')}
+        <li class="order-form__sum" data-sub><span>Стоки</span><b>${fmtPrice(snap.total)} €</b></li>
         <li class="order-form__disc" data-disc hidden><span>Отстъпка <small data-disc-code></small></span><b data-disc-amt></b></li>
         <li class="order-form__sum" data-after hidden><span>Стоки с отстъпката</span><b data-after-amt></b></li>
       </ul>
@@ -1042,7 +1043,7 @@ function renderOrderForm() {
       <p class="order-form__error" role="alert" hidden></p>
       <label class="form-consent"><input type="checkbox" name="agree" required /><span>Съгласен/на съм с <a href="obshti-usloviya.html" target="_blank" rel="noopener">Общите условия</a> и <a href="poveritelnost.html" target="_blank" rel="noopener">Политиката за поверителност</a>.</span></label>
       <div class="sub-modal__pay-row">
-        <div class="sub-modal__total"><span data-total-label>Общо за продуктите</span>: <strong data-total>${fmtNum(snap.total)} €</strong></div>
+        <div class="sub-modal__total"><span data-total-label>Общо за продуктите</span>: <strong data-total>${fmtPrice(snap.total)} €</strong></div>
         <button type="submit" class="btn btn--primary sub-modal__pay-btn">Поръчка със задължение за плащане</button>
       </div>
     </form>`;
@@ -1123,12 +1124,12 @@ function renderOrderForm() {
     pq('[data-sub]').classList.toggle('is-struck', on);
     if (on) {
       pq('[data-disc-code]').textContent = promo.percent + '% · код ' + promo.code;
-      pq('[data-disc-amt]').textContent = '−' + fmtNum(d) + ' €';
-      pq('[data-after-amt]').textContent = fmtNum(snap.total - d) + ' €';
+      pq('[data-disc-amt]').textContent = '−' + fmtPrice(d) + ' €';
+      pq('[data-after-amt]').textContent = fmtPrice(snap.total - d) + ' €';
       pq('[data-promo-code]').textContent = promo.code;
-      pq('[data-promo-text]').textContent = promo.percent + '% отстъпка — спестявате ' + fmtNum(d) + ' €';
+      pq('[data-promo-text]').textContent = promo.percent + '% отстъпка — спестявате ' + fmtPrice(d) + ' €';
     }
-    pq('[data-total]').textContent = fmtNum(snap.total - d) + ' €';
+    pq('[data-total]').textContent = fmtPrice(snap.total - d) + ' €';
     pq('[data-promo-ok]').hidden = !on;
     pq('[data-promo-open]').hidden = on || !pq('[data-promo-row]').hidden;
     if (on) pq('[data-promo-row]').hidden = true;
@@ -1342,7 +1343,8 @@ function renderOrderForm() {
         err.hidden = false;
         return;
       }
-      if (window.UMTrack) UMTrack.event('order', code, { total: row.total, items: row.items.length, delivery: row.delivery, courier: row.courier, ship: row.delivery_price, discount: row.discount_code ? promo.percent : 0 });
+      if (window.UMTrack) UMTrack.event('order', code, { total: row.total, items: row.items.length, delivery: row.delivery, courier: row.courier, ship: row.delivery_price, discount: row.discount_code ? promo.percent : 0 },
+        { email: row.email, phone: row.phone });      /* само към Meta Pixel и само със съгласие (um-track.js) */
       const saved = discOf();
       if (row.discount_code) { try { localStorage.removeItem(PROMO_KEY); } catch (e) {} }
       cart = []; saveCart(); renderCart();
@@ -1358,7 +1360,7 @@ function renderOrderDone(code, disc) {
       <h3>Благодарим за поръчката!</h3>
       <p>Получихме вашата заявка. Ще се свържем с вас за потвърждение и доставка.</p>
       ${code ? `<p class="order-done__code">Номер на поръчката: <strong>${escHtml(code)}</strong></p>` : ''}
-      ${disc ? `<p class="order-done__disc">Използвахте код <strong>${escHtml(disc.code)}</strong> — спестихте ${fmtNum(disc.saved)} €.</p>` : ''}
+      ${disc ? `<p class="order-done__disc">Използвахте код <strong>${escHtml(disc.code)}</strong> — спестихте ${fmtPrice(disc.saved)} €.</p>` : ''}
       <button class="btn btn--primary" id="orderOk">Продължи</button>
     </div>`;
   orderPanel.querySelector('#orderOk').addEventListener('click', () => closeModal(orderModal));

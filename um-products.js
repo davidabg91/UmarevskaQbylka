@@ -19,7 +19,8 @@
     'ъ': 'a', 'ь': 'y', 'ю': 'yu', 'я': 'ya' };
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-  function fmt(n) { return (Math.round((+n || 0) * 100) / 100).toString().replace('.', ','); }
+  function fmt(n) { return (Math.round((+n || 0) * 100) / 100).toString().replace('.', ','); }   /* килограми, проценти, литри */
+  function fmtPrice(n) { return (Math.round((+n || 0) * 100) / 100).toFixed(2).replace('.', ',').replace(/,00$/, ''); }   /* пари: 5,50 и 22 */
   function clean(s) { return String(s == null ? '' : s).replace(/\s+/g, ' ').replace(/\.\.+/g, '. ').replace(/\s+/g, ' ').trim(); }
   function color(c) { return /^#[0-9a-f]{6}$/i.test(c || '') ? c : '#c1272d'; }
   function today() { return new Date().toISOString().slice(0, 10); }
@@ -35,13 +36,13 @@
   function baseOf(p, si) { var s = sizesOf(p); return s.length ? s[Math.min(si || 0, s.length - 1)].price : +p.price; }
   function priceOf(p, si) { return Math.round(baseOf(p, si) * (100 - promoOf(p))) / 100; }
   function minPriceOf(p) { var s = sizesOf(p); return s.length ? Math.min.apply(null, s.map(function (x, i) { return priceOf(p, i); })) : priceOf(p); }
-  function fromOf(p) { return (sizesOf(p).length > 1 ? 'от ' : '') + fmt(minPriceOf(p)); }
+  function fromOf(p) { return (sizesOf(p).length > 1 ? 'от ' : '') + fmtPrice(minPriceOf(p)); }
   function sizesHtml(p, si) {
     var s = sizesOf(p);
     if (!s.length) return '';
     return '<div class="variety__sizes" role="group" aria-label="Размер на плода">' + s.map(function (x, i) {
       return '<button class="vs' + (i === (si || 0) ? ' active' : '') + '" data-si="' + i + '"><b>' + esc(x.name) + '</b><small>' + esc(x.range) + '</small><small class="vs__p">'
-        + fmt(priceOf(p, i)) + ' €/кг</small></button>';
+        + fmtPrice(priceOf(p, i)) + ' €/кг</small></button>';
     }).join('') + '</div>';
   }
   function weightsOf(p) { var w = (Array.isArray(p.weights) ? p.weights : []).map(Number).filter(function (x) { return x > 0; }); return w.length ? w : [1]; }
@@ -72,7 +73,7 @@
      произход, клас и сортове (ябълки); нетно количество, цена за литър, съхранение и хранителна стойност (сок, оцет) */
   function volOf(p) { var v = +p.volume_l; return p.sale_type !== 'kg' && v > 0 ? v : 0; }
   function volLabel(v) { return v < 1 ? fmt(v * 1000) + ' мл' : fmt(v) + ' л'; }
-  function perLitre(p) { var v = volOf(p); return v ? fmt(priceOf(p) / v) + ' €/л' : ''; }
+  function perLitre(p) { var v = volOf(p); return v ? fmtPrice(priceOf(p) / v) + ' €/л' : ''; }
   function nutritionOf(p) { return (Array.isArray(p.nutrition) ? p.nutrition : []).filter(function (r) { return r && r.label && r.value; }); }
   function specsHtml(p) {
     var r = [];
@@ -107,14 +108,14 @@
     var controls = p.sale_type === 'kg'
       ? '<div class="variety__weights">' + weightsOf(p).map(function (kg) { return '<button class="vw' + (kg === first ? ' active' : '') + '" data-kg="' + kg + '">' + fmt(kg) + ' кг</button>'; }).join('') + '</div>'
       : '<div class="qty-select" data-qty><button data-act="dec" aria-label="По-малко">−</button><span><span class="qv">' + first + '</span> ' + esc(p.unit_label || 'бр.') + '</span><button data-act="inc" aria-label="Повече">+</button></div>';
-    return '<p class="product__unit">' + (promo ? '<s>' + fmt(base) + ' €</s> ' : '') + '<strong>' + fmt(unit) + ' €</strong> / ' + esc(unitOf(p))
+    return '<p class="product__unit">' + (promo ? '<s>' + fmtPrice(base) + ' €</s> ' : '') + '<strong>' + fmtPrice(unit) + ' €</strong> / ' + esc(unitOf(p))
       + (sizes.length ? ' · размер ' + esc(sizeLabel(sizes[Math.min(si, sizes.length - 1)])) : '')
       + (volOf(p) ? ' · ' + volLabel(volOf(p)) + ' · ' + perLitre(p) : '')
       + (promo ? ' <span class="product__promo">' + esc(p.promo_label || '−' + fmt(promo) + '%') + '</span>' : '') + '</p>'
       + (sizes.length ? '<span class="product__pick">Размер на плода</span>' + sizesHtml(p, si) + '<span class="product__pick">Количество</span>' : '')
       + controls
-      + '<div class="variety__buy"><span class="variety__price">' + (promo ? '<s class="variety__old">' + fmt(first * base) + ' €</s>' : '')
-      + '<span class="vp">' + fmt(first * unit) + '</span> €</span><button class="btn btn--primary vadd">Поръчай <svg class="ico"><use href="#i-arrow"/></svg></button></div>';
+      + '<div class="variety__buy"><span class="variety__price">' + (promo ? '<s class="variety__old">' + fmtPrice(first * base) + ' €</s>' : '')
+      + '<span class="vp">' + fmtPrice(first * unit) + '</span> €</span><button class="btn btn--primary vadd">Поръчай <svg class="ico"><use href="#i-arrow"/></svg></button></div>';
   }
 
   /* съдържанието на <main> за един продукт */
@@ -293,8 +294,8 @@
     var sizes = sizesOf(p), sAct = box.querySelector('.vs.active'), si = sAct ? +sAct.dataset.si : 0;
     var unit = priceOf(p, si), promo = promoOf(p);
     var setPrice = function (mult) {
-      box.querySelector('.vp').textContent = fmt(mult * unit);
-      var old = box.querySelector('.variety__old'); if (old) old.textContent = fmt(mult * baseOf(p, si)) + ' €';
+      box.querySelector('.vp').textContent = fmtPrice(mult * unit);
+      var old = box.querySelector('.variety__old'); if (old) old.textContent = fmtPrice(mult * baseOf(p, si)) + ' €';
     };
     var sz = e.target.closest('.vs');
     if (sz) {   /* друг размер → друга цена за килограм; избраният грамаж се запазва */
@@ -320,11 +321,11 @@
       var act = box.querySelector('.vw.active'), kg = act ? +act.dataset.kg : (Array.isArray(p.weights) && +p.weights[0]) || 1;
       var size = sizes[si];
       addToCart({ id: 'p-' + p.id + '-' + kg + (size ? '-s' + si : ''), type: 'apples', name: nameOf(p),
-        meta: fmt(kg) + ' кг' + (size ? ', ' + sizeLabel(size) : '') + ' · ' + fmt(unit) + ' €/кг' + (promo ? ' (−' + fmt(promo) + '%)' : ''), icon: '🍎', img: p.image_url || '',
+        meta: fmt(kg) + ' кг' + (size ? ', ' + sizeLabel(size) : '') + ' · ' + fmtPrice(unit) + ' €/кг' + (promo ? ' (−' + fmt(promo) + '%)' : ''), icon: '🍎', img: p.image_url || '',
         unitPrice: Math.round(kg * unit * 100) / 100, qty: 1, kg: kg });
     } else {
       var cnt = Math.max(1, +box.querySelector('.qv').textContent || 1);
-      addToCart({ id: 'p-' + p.id, type: 'unit', name: p.name, meta: fmt(unit) + ' € / ' + (p.unit_label || 'бр.') + (promo ? ' (−' + fmt(promo) + '%)' : ''),
+      addToCart({ id: 'p-' + p.id, type: 'unit', name: p.name, meta: fmtPrice(unit) + ' € / ' + (p.unit_label || 'бр.') + (promo ? ' (−' + fmt(promo) + '%)' : ''),
         icon: '🧃', img: p.image_url || '', unitPrice: unit, qty: cnt, kg: +p.unit_kg || 1 });
     }
     openCart();

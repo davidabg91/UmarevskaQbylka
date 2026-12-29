@@ -1334,8 +1334,8 @@ html.fx .consent{animation:consentIn .55s cubic-bezier(.2,.7,.2,1) both}
 .consent p{margin:0 0 .9rem;color:var(--muted)}
 .consent strong{display:block;color:var(--ink);font-size:1rem;margin-bottom:.25rem}
 .consent a{color:var(--green);font-weight:700;text-decoration:underline;text-underline-offset:2px}
-.consent__btns{display:flex;gap:.6rem}
-.consent__btns .btn{flex:1;justify-content:center;min-height:44px;border:1.5px solid var(--ink);background:#fff;color:var(--ink)}
+.consent__btns{display:flex;flex-wrap:wrap;gap:.6rem}
+.consent__btns .btn{flex:1 1 auto;justify-content:center;min-height:44px;padding-inline:.7rem;font-size:.84rem;border:1.5px solid var(--ink);background:#fff;color:var(--ink)}
 .consent__btns .consent__yes{background:var(--ink);color:#fff}
 /* --- форма за отказ от договор --- */
 .withdraw{display:grid;gap:.7rem;padding:1.3rem 1.4rem;border:1px solid var(--line);border-radius:16px;background:#fff;margin-bottom:1.3rem}

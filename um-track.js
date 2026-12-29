@@ -7,10 +7,15 @@
    Връзка с атрибут data-consent-open (във футъра) показва лентата отново.
 
    Meta Pixel (реклама във Facebook и Instagram) също тръгва само след съгласие, и то дадено на лентата, в която
-   рекламата вече е описана: um_consent_ads = '1'. Който е приел по-рано, когато лентата казваше „не ги използваме
+   рекламата вече е описана: um_consent_ads. Който е приел по-рано, когато лентата казваше „не ги използваме
    за реклама“, вижда лентата отново; дотогава за него работи само статистиката. На Meta се изпращат страницата,
-   разгледаният продукт, добавянето в кошницата, отварянето на формата и стойността на поръчката — без име,
-   телефон, имейл или адрес. Собственикът (um_no_track) и ботовете не се броят и там.
+   разгледаният продукт, добавянето в кошницата, отварянето на формата и стойността на поръчката.
+   Собственикът (um_no_track) и ботовете не се броят и там.
+
+   При изпратена поръчка към Meta тръгват и имейлът и телефонът, хеширани (SHA-256) в браузъра — само при
+   um_consent_ads = '2', т.е. съгласие, дадено на лентата, която го казва. При '1' (по-старата лента) Pixel-ът
+   работи както досега, без тези данни, и лентата се показва отново. Име и адрес не се изпращат никога; имейлът и
+   телефонът не влизат в статистиката на сайта (4-ият аргумент на UMTrack.event отива само към Pixel-а).
 
    Проверка на Pixel-а от браузъра на собственика: сайтът се отваря с ?pixeltest=1 (напр. от „Test events“ в
    Events Manager). До затварянето на раздела лентата се показва и Pixel-ът работи въпреки um_no_track;
@@ -19,7 +24,7 @@
   'use strict';
   var PIXEL = '1117331671352139';
   var D = window.UMData;
-  var noop = { event: function (type, name, data) { ad(type, name, data); }, sid: null };   /* без статистика: само към Pixel-а, ако е пуснат */
+  var noop = { event: function (type, name, data, who) { ad(type, name, data, who); }, sid: null };   /* без статистика: само към Pixel-а, ако е пуснат */
   window.UMTrack = noop;
   var off = !D || D.mode === 'off';
   try { if (localStorage.getItem('um_no_track') === '1') off = true; } catch (e) {}
@@ -31,7 +36,7 @@
   } catch (e) {}
 
   function choice() { try { return localStorage.getItem('um_consent'); } catch (e) { return null; } }
-  function adsOk() { try { return localStorage.getItem('um_consent_ads') === '1'; } catch (e) { return false; } }
+  function adsLevel() { try { return Number(localStorage.getItem('um_consent_ads')) || 0; } catch (e) { return 0; } }   /* 1 = Pixel; 2 = и имейл/телефон при поръчка */
   function dropCookie(n) {
     var host = location.hostname.replace(/^www\./, '');
     document.cookie = n + '=; Max-Age=0; path=/';
@@ -46,7 +51,7 @@
     answered = true;
     try {
       localStorage.setItem('um_consent', yes ? 'yes' : 'no');
-      if (yes) localStorage.setItem('um_consent_ads', '1'); else localStorage.removeItem('um_consent_ads');
+      if (yes) localStorage.setItem('um_consent_ads', '2'); else localStorage.removeItem('um_consent_ads');
     } catch (e) {}
     if (bar) { bar.remove(); bar = null; }
     if (yes) {
@@ -79,14 +84,25 @@
       fbq('track', 'ViewContent', v);
     }
   }
+  /* имейл и телефон от поръчката във вида, който Meta иска; хешират се от fbevents.js преди изпращане */
+  function contacts(who) {
+    var u = {}, em = String(who.email || '').trim().toLowerCase(), ph = String(who.phone || '').replace(/\D/g, '').replace(/^00/, '');
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) u.em = em;
+    if (/^0[1-9]\d{7,8}$/.test(ph)) ph = '359' + ph.slice(1);
+    if (/^[1-9]\d{9,14}$/.test(ph)) u.ph = ph;
+    return u;
+  }
   function money(x) { return Math.round((Number(x) || 0) * 100) / 100; }
   /* събитията на сайта (вж. UMTrack.event) → стандартните събития на Meta */
-  function ad(type, name, d) {
+  function ad(type, name, d, who) {
     if (!pixelOn || !window.fbq) return;
     d = d || {};
     if (type === 'cart' && name === 'add') fbq('track', 'AddToCart', { content_name: String(d.item || '').slice(0, 100), content_type: 'product', value: money(d.qty * d.price), currency: 'EUR' });
     else if (type === 'checkout_open') fbq('track', 'InitiateCheckout', { value: money(d.total), currency: 'EUR', num_items: (d.cart || []).length });
-    else if (type === 'order') fbq('track', 'Purchase', { value: money(d.total), currency: 'EUR', num_items: d.items || 0 });
+    else if (type === 'order') {
+      if (who && adsLevel() >= 2) fbq('init', PIXEL, contacts(who));
+      fbq('track', 'Purchase', { value: money(d.total), currency: 'EUR', num_items: d.items || 0 });
+    }
     else if (type === 'sub_order') fbq('track', 'Subscribe', { value: money(d.price), currency: 'EUR' });
     else if (type === 'contact_msg') fbq('track', 'Contact');
   }
@@ -97,7 +113,7 @@
     bar.className = 'consent';
     bar.setAttribute('role', 'dialog');
     bar.setAttribute('aria-label', 'Бисквитки');
-    bar.innerHTML = '<p><strong>Бисквитки</strong>Използваме бисквитки и подобни технологии, за да работи сайтът правилно, да го подобряваме с анонимна статистика и да измерваме рекламите си във Facebook и Instagram (Meta Pixel). <a href="poveritelnost.html#biskvitki">Научете повече</a></p>'
+    bar.innerHTML = '<p><strong>Бисквитки</strong>Използваме бисквитки и подобни технологии, за да работи сайтът правилно, да го подобряваме с анонимна статистика и да измерваме рекламите си във Facebook и Instagram (Meta Pixel). При поръчка изпращаме на Meta имейла и телефона ви в кодиран вид. <a href="poveritelnost.html#biskvitki">Научете повече</a></p>'
       + '<div class="consent__btns"><button type="button" class="btn btn--sm consent__no">Само необходимите</button><button type="button" class="btn btn--sm consent__yes">Приемам всички</button></div>';
     bar.querySelector('.consent__yes').addEventListener('click', function () { decide(true); });
     bar.querySelector('.consent__no').addEventListener('click', function () { decide(false); });
@@ -119,12 +135,14 @@
   if (bot || (off && !test)) return;
   var c = choice();
   if (off) {                                /* проверка на Pixel-а от собственика: само Pixel, без статистика */
-    if (c === 'yes' && adsOk()) pixel(); else askBar();
+    if (c === 'yes' && adsLevel()) pixel();
+    if (c !== 'yes' || adsLevel() < 2) askBar();
     return;
   }
   if (c === 'yes') {
     started = true; start();
-    if (adsOk()) pixel(); else askBar();    /* съгласие отпреди рекламата: питаме отново, дотогава без Pixel */
+    if (adsLevel()) pixel();                /* съгласие отпреди рекламата: без Pixel */
+    if (adsLevel() < 2) askBar();           /* съгласие по по-стара лента: питаме отново */
   }
   else { forget(); if (c !== 'no' || test) askBar(); }
 
@@ -234,7 +252,7 @@
   /* --- именувани събития от сайта (кошница, поръчка, абонамент …) --- */
   window.UMTrack = {
     sid: sid,
-    event: function (type, name, data) { flush(false); send(type, name, data, true); ad(type, name, data); }
+    event: function (type, name, data, who) { flush(false); send(type, name, data, true); ad(type, name, data, who); }
   };
   }
 })();
