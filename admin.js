@@ -43,7 +43,7 @@
   const S = { view: 'home', range: 7, orders: [], subs: [], msgs: [], reviews: [], deliveries: [], events: [], stats: null, products: [], plans: [], banner: null,
               shipments: [], courierCfg: null, lb: null, oe: null, drawerOrder: null, orderFilter: 'all', orderSearch: '', calMonth: null,
               orderTab: 'list', ostat: { preset: '30', from: '', to: '' },
-              codes: [], rvSet: { enabled: true, percent: 5 }, xmas: {}, codeFilter: 'all', codeSrc: 'all', codeSearch: '', codeFresh: [],
+              codes: [], rvSet: { enabled: true, percent: 5 }, xmas: {}, newyear: true, codeFilter: 'all', codeSrc: 'all', codeSearch: '', codeFresh: [],
               codeGen: { percent: 10, n: 1, prefix: '', until: '', note: '' },
               mailSets: [], mailLog: [], optouts: [], mailBy: {}, mailPrev: null, mailWait: null, mailInfo: null, mailDefs: null, mailDraft: {}, mailErr: '', mailBusy: false, mailTab: 'types', mailKind: 'all', mailSearch: '', mailMax: 100 };
 
@@ -106,6 +106,7 @@
       S.mailSets = r[11] || []; S.mailLog = r[12] || []; S.optouts = r[13] || []; S.mailPrev = null;
       S.mailBy = {}; S.mailLog.forEach(x => { if (x.status === 'sent' && x.order_id && AFTER_MAIL[x.kind]) (S.mailBy[x.order_id] || (S.mailBy[x.order_id] = [])).push(x); });
       const xm = (r[7] || []).find(x => x.key === 'xmas'); S.xmas = xm && xm.value || {};
+      const ny = (r[7] || []).find(x => x.key === 'newyear'); S.newyear = !(ny && ny.value && ny.value.enabled === false);
       S.stats = analyze(S.events);
       render();
       ensureCfg().then(() => { if (S.view === 'ships') renderQuiet(); }).catch(() => {});
@@ -1377,7 +1378,26 @@
           <p class="note" style="margin-top:.9rem">Отметките важат, когато украсата е включена (или е „Автоматично“ и е сезонът). Промяната се вижда на сайта при следващото отваряне или презареждане на страницата.</p>
           <div class="actions" style="margin-top:.6rem"><button class="btn btn--primary btn--sm" data-xmsave>Запази</button></div>
         </div>
+        ${viewNewYear()}
       </div>`;
+  }
+  /* новогодишният поздрав: site_settings 'newyear' = { enabled }; липсващ ред = включен. Сроковете са и в index.html (#newyear: data-from / data-to) */
+  const NY_FROM = Date.parse('2027-01-01T00:00:00+02:00'), NY_TO = Date.parse('2027-01-03T00:00:00+02:00');
+  function viewNewYear() {
+    const t = Date.now(), st = t >= NY_TO ? 'past' : !S.newyear ? 'off' : t < NY_FROM ? 'wait' : 'on';
+    return `<div class="card"><div class="card__head"><h2>Новогодишен поздрав</h2>${badge({ on: ['Показва се', 'ok'], wait: ['Чака 1 януари', 'new'], off: ['Изключен', 'off'], past: ['Приключи', 'off'] }, st)}</div>
+          <p class="note" style="margin-top:0">„Честита Нова 2027 година“ с фойерверки на началната страница, под първия екран. Появява се сам в 00:00 ч. на 1 януари 2027 и изчезва сам в края на 2 януари.</p>
+          <div class="xm-items"><label class="xm-opt"><input type="checkbox" id="nyOn"${S.newyear ? ' checked' : ''} /><span><b>Показвай поздрава</b><small>махнете отметката, ако не ви харесва. Не зависи от коледната украса</small></span></label></div>
+          <div class="actions" style="margin-top:1rem"><button class="btn btn--primary btn--sm" data-nysave>Запази</button><a class="btn btn--ghost btn--sm" href="index.html?newyear=preview" target="_blank" rel="noopener">Виж как изглежда</a></div>
+        </div>`;
+  }
+  function saveNewYear() {
+    const enabled = document.getElementById('nyOn').checked;
+    guard(D.adminUpsert('site_settings', { key: 'newyear', value: { enabled } }, 'key')).then(() => {
+      S.newyear = enabled; render();
+      const t = Date.now();
+      toast(!enabled ? 'Новогодишният поздрав е изключен' : t < NY_FROM ? 'Запазено: поздравът ще се появи на 1 януари в 00:00 ч.' : t < NY_TO ? 'Запазено: поздравът се вижда на сайта' : 'Запазено');
+    });
   }
   function saveXmas() {
     const r = document.querySelector('input[name="xmMode"]:checked');
@@ -2582,7 +2602,7 @@
   function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
 
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-view],[data-go],[data-range],[data-order],[data-sub],[data-close-drawer],[data-ofilter],[data-csv],[data-xlsx],[data-ics],[data-cal],[data-deliver],[data-ostatus],[data-onote],[data-oship],[data-odel],[data-oedit],[data-oadd],[data-oq],[data-orm],[data-osave],[data-ocancel],[data-sstatus],[data-ssave],[data-sdel],[data-msgread],[data-msgdel],[data-push],[data-install],[data-product],[data-pnew],[data-psave],[data-pdel],[data-plan],[data-plnew],[data-plsave],[data-pldel],[data-bnsave],[data-otab],[data-oper],[data-ocalled],[data-ochecked],[data-rvf],[data-rvsrc],[data-rvst],[data-rvreply],[data-rvdel],[data-rvlink],[data-rvcopy],[data-rvsent],[data-cf],[data-cgen],[data-ccopy],[data-ccopyall],[data-ctoggle],[data-cedit],[data-csave],[data-cdel],[data-cxlsx],[data-rvsetsave],[data-xmsave],[data-mtab],[data-mswitch],[data-mprev],[data-mlog],[data-mkind],[data-mmore],[data-mthanks],[data-mesave],[data-meprev],[data-mereset],[data-moptdel]');
+    const t = e.target.closest('[data-view],[data-go],[data-range],[data-order],[data-sub],[data-close-drawer],[data-ofilter],[data-csv],[data-xlsx],[data-ics],[data-cal],[data-deliver],[data-ostatus],[data-onote],[data-oship],[data-odel],[data-oedit],[data-oadd],[data-oq],[data-orm],[data-osave],[data-ocancel],[data-sstatus],[data-ssave],[data-sdel],[data-msgread],[data-msgdel],[data-push],[data-install],[data-product],[data-pnew],[data-psave],[data-pdel],[data-plan],[data-plnew],[data-plsave],[data-pldel],[data-bnsave],[data-otab],[data-oper],[data-ocalled],[data-ochecked],[data-rvf],[data-rvsrc],[data-rvst],[data-rvreply],[data-rvdel],[data-rvlink],[data-rvcopy],[data-rvsent],[data-cf],[data-cgen],[data-ccopy],[data-ccopyall],[data-ctoggle],[data-cedit],[data-csave],[data-cdel],[data-cxlsx],[data-rvsetsave],[data-xmsave],[data-nysave],[data-mtab],[data-mswitch],[data-mprev],[data-mlog],[data-mkind],[data-mmore],[data-mthanks],[data-mesave],[data-meprev],[data-mereset],[data-moptdel]');
     if (!t) return;
     const ds = t.dataset;
     if ((ds.go || 'closeDrawer' in ds || (ds.order && S.oe && ds.order !== S.oe.id)) && !oeLeave()) return;
@@ -2664,6 +2684,7 @@
     else if ('cxlsx' in ds) codesXlsx();
     else if ('rvsetsave' in ds) saveRvSet();
     else if ('xmsave' in ds) saveXmas();
+    else if ('nysave' in ds) saveNewYear();
     else if (ds.mtab) { S.mailTab = ds.mtab; render(); }
     else if (ds.mswitch) switchMail(ds.mswitch);
     else if (ds.mprev) mailPreview(ds.mprev);

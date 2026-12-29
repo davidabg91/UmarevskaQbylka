@@ -1936,6 +1936,120 @@ renderCart();
   }
 })();
 
+/* ---------- ЧЕСТИТА НОВА ГОДИНА ----------
+   Секцията #newyear (index.html) се показва от data-from до data-to — и ако страницата е отворена точно в полунощ.
+   Собственикът я спира от панела (таб „Коледа“): site_settings 'newyear' = { enabled }; липсващ ред = включена.
+   Когато не ѝ е времето, не прави нищо (и заявка към базата няма). ?newyear=preview я показва винаги.
+   Фойерверките се рисуват само докато секцията е на екрана; при „намалено движение“ ги няма. */
+(function newYear() {
+  const el = document.getElementById('newyear'); if (!el) return;
+  const KEY = 'um_newyear', from = Date.parse(el.dataset.from), to = Date.parse(el.dataset.to);
+  const preview = /[?&]newyear=preview\b/.test(location.search);
+  const at = (t, fn) => { const w = t - Date.now(); if (w > 0 && w < 2e9) setTimeout(fn, w); };
+  let show = null, hide = null;
+
+  function open() {
+    if (!preview) {
+      if (Date.now() >= to) return;
+      at(to, () => { el.hidden = true; if (hide) hide(); });
+    }
+    el.hidden = false;
+    if (show) show();
+  }
+  function load() {
+    if (!window.UMData || UMData.mode === 'off') { open(); return Promise.resolve(); }
+    return UMData.publicSelect('site_settings', { filters: [['key', 'eq', 'newyear']], order: 'key.asc' })
+      .then(rows => {
+        const on = !(rows && rows[0] && rows[0].value && rows[0].value.enabled === false);
+        try { localStorage.setItem(KEY, on ? '1' : '0'); } catch (e) {}
+        return on;
+      }, () => { try { return localStorage.getItem(KEY) !== '0'; } catch (e) { return true; } })
+      .then(on => { if (on) umAfterIntro(open); });
+  }
+  if (preview) open();
+  else if (Date.now() < from) at(from, load);
+  else if (Date.now() < to) window.umBootWait(load());
+  else return;
+
+  if (!FX) return;
+  const cv = el.querySelector('.ny__sky'), x = cv.getContext('2d');
+  const COL = ['255,214,120', '255,240,200', '255,104,92', '140,226,160', '255,184,84'];
+  const R = (a, b) => a + Math.random() * (b - a);
+  let W = 0, H = 0, raf = 0, last = 0, next = 0, seen = false, rockets = [], bursts = [];
+  function size() {
+    const w = el.clientWidth, h = el.clientHeight; if (!w || (w === W && h === H)) return;
+    const d = Math.min(2, window.devicePixelRatio || 1);
+    W = w; H = h; cv.width = Math.round(w * d); cv.height = Math.round(h * d); x.setTransform(d, 0, 0, d, 0, 0);
+  }
+  /* на широк екран гърмят най-вече отстрани на надписа, на телефон — в горната част */
+  function launch(px, py) {
+    const wide = W > 760, side = Math.random();
+    const tx = px !== undefined ? px : wide ? (side < .46 ? R(.05, .25) : side < .92 ? R(.75, .95) : R(.4, .6)) : R(.1, .9);
+    const ty = py !== undefined ? py : wide ? (side < .92 ? R(.14, .5) : R(.08, .14)) : R(.06, .3);
+    rockets.push({ x: tx * W + R(-30, 30), y: H * .86, tx: tx * W, ty: ty * H, sx: 0, sy: H * .86, t: 0, d: R(.75, 1.05), c: COL[Math.random() * COL.length | 0] });
+    const r = rockets[rockets.length - 1]; r.sx = r.x;
+  }
+  function burst(px, py, c) {
+    const wide = W > 760, n = wide ? 110 : 64, v = (wide ? R(300, 450) : R(170, 250)), kind = Math.random(), p = [];
+    for (let i = 0; i < n; i++) {
+      const a = i / n * 6.283 + R(-.05, .05), s = v * (kind < .3 ? R(.92, 1) : Math.sqrt(R(.06, 1)));   /* пръстен или кълбо */
+      p.push({ x: px, y: py, vx: Math.cos(a) * s, vy: Math.sin(a) * s, k: Math.random() });
+    }
+    const c2 = COL[Math.random() * COL.length | 0];
+    bursts.push({ x: px, y: py, p, t: 0, life: kind > .72 ? 2.9 : 2.1, g: kind > .72 ? 62 : 40, c, c2, v });
+  }
+  function frame(t) {
+    raf = 0; if (!seen) return;
+    const dt = Math.min(.04, (t - (last || t)) / 1000); last = t;
+    x.clearRect(0, 0, W, H); x.lineCap = 'round'; x.globalCompositeOperation = 'lighter';
+    if (t > next) { launch(); if (Math.random() < .3) launch(); next = t + R(850, 1900); }
+    rockets = rockets.filter(r => {
+      r.t += dt; const q = Math.min(1, r.t / r.d), e = 1 - Math.pow(1 - q, 2.2), e0 = 1 - Math.pow(1 - Math.max(0, q - .13), 2.2);
+      const px = r.sx + (r.tx - r.sx) * e, py = r.sy + (r.ty - r.sy) * e, qx = r.sx + (r.tx - r.sx) * e0, qy = r.sy + (r.ty - r.sy) * e0;
+      const g = x.createLinearGradient(px, py, qx, qy || .01); g.addColorStop(0, 'rgba(255,236,190,.95)'); g.addColorStop(1, 'rgba(255,200,110,0)');
+      x.strokeStyle = g; x.lineWidth = 2; x.beginPath(); x.moveTo(px, py); x.lineTo(qx, qy); x.stroke();
+      if (q < 1) return true;
+      burst(r.tx, r.ty, r.c); return false;
+    });
+    bursts = bursts.filter(b => {
+      b.t += dt; const q = b.t / b.life; if (q >= 1) return false;
+      if (b.t < .4) {                                                                   /* проблясък при гърмежа */
+        const s = b.v * .55, f = 1 - b.t / .4, g = x.createRadialGradient(b.x, b.y, 0, b.x, b.y, s);
+        g.addColorStop(0, 'rgba(' + b.c + ',' + .42 * f + ')'); g.addColorStop(1, 'rgba(' + b.c + ',0)');
+        x.fillStyle = g; x.fillRect(b.x - s, b.y - s, s * 2, s * 2);
+      }
+      const drag = Math.exp(-1.9 * dt), al = Math.pow(1 - q, 1.3);
+      b.p.forEach(p => { p.vx *= drag; p.vy = p.vy * drag + b.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; });
+      [b.c, b.c2].forEach((c, half) => {
+        x.strokeStyle = 'rgba(' + c + ',' + (al * .95).toFixed(3) + ')'; x.lineWidth = 1.1 + 1.5 * al; x.beginPath();
+        b.p.forEach((p, i) => {
+          if ((i % 3 === 0) !== !!half) return;
+          if (q > .5 && Math.random() < .35 + p.k * .3) return;                          /* накрая искрите примигват */
+          x.moveTo(p.x, p.y); x.lineTo(p.x - p.vx * .11 + .01, p.y - p.vy * .11);
+        });
+        x.stroke();
+      });
+      return true;
+    });
+    raf = requestAnimationFrame(frame);
+  }
+  const run = () => { if (seen && !raf && !el.hidden) { size(); last = 0; raf = requestAnimationFrame(frame); } };
+  hide = () => { seen = false; cancelAnimationFrame(raf); raf = 0; };
+  let greeted = false;
+  function greet() {                       /* първа поява: надписът се вдига, ябълката пада — и точно тогава гръмва залп */
+    if (greeted) return; greeted = true;
+    el.classList.add('is-on'); next = performance.now() + 2600;
+    setTimeout(() => { if (!seen) return; size(); burst(W * (W > 760 ? .2 : .2), H * .26, COL[0]); burst(W * .8, H * .24, COL[2]); }, 1130);
+    setTimeout(() => { if (seen) { launch(W > 760 ? .1 : .3, .2); launch(W > 760 ? .9 : .72, .3); } }, 1500);
+  }
+  new IntersectionObserver(en => { seen = en[en.length - 1].isIntersecting; if (seen) run(); else hide(); }).observe(el);
+  const io2 = new IntersectionObserver(en => { if (en[en.length - 1].isIntersecting) { io2.disconnect(); umAfterIntro(greet); } }, { threshold: .35 });
+  io2.observe(el);
+  document.addEventListener('visibilitychange', () => { last = 0; });
+  if (window.ResizeObserver) new ResizeObserver(size).observe(el); else window.addEventListener('resize', size);
+  show = run;
+})();
+
 /* ---------- СНЕГОВАЛЕЖ (коледно настроение) ----------
    Три вида снежинки в canvas над страницата, за усещане за дълбочина (без да пречат на кликовете):
    1. Точки — основната маса. Всяка има дълбочина z (повечето са далечни: z = random^1.7). От z зависят
