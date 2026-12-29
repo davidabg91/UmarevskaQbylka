@@ -895,7 +895,7 @@
       <div class="msg__head"><span><span class="rev__stars" aria-label="${esc(r.rating)} от 5">${starsTxt(r.rating)}</span> <b>${esc(r.author)}</b> · ${esc(productName(r.product_id))}</span>
         <span class="note">${esc(fmtDT(r.created_at))} ${badge(REV_ST, r.status)}</span></div>
       ${r.body ? `<p class="msg__text">${esc(r.body)}</p>` : '<p class="note">(само оценка, без текст)</p>'}
-      ${r.photo_url ? `<a href="${esc(r.photo_url)}" target="_blank" rel="noopener"><img class="rev__photo" src="${esc(r.photo_url)}" alt="Снимка към отзива" loading="lazy"></a>` : ''}
+      ${r.photo_url ? `<a data-zoom href="${esc(r.photo_url)}" target="_blank" rel="noopener"><img class="rev__photo" src="${esc(r.photo_url)}" alt="Снимка от ${esc(r.author)}" loading="lazy"></a>` : ''}
       <p class="note">Потвърдена покупка: ${o ? `<button class="linkbtn" data-order="${esc(o.id)}">поръчка ${esc(o.code)}</button> · ${esc(o.customer_name)}` : 'поръчката е изтрита'} · ${r.source === 'link' ? 'с личния линк' : 'с телефона от поръчката'}${from ? ` <span class="mailmark${from[1]}" title="${when ? esc((from === REV_FROM.mail ? 'Имейлът с покана е пратен на ' : 'Съобщението е от ') + fmtDT(when)) : 'Клиентът не е получавал покана преди отзива'}">${esc(from[0] + via)}</span>` : ''}</p>
       <label class="field">Отговор от вас (вижда се под отзива)<textarea id="rvReply-${esc(r.id)}" maxlength="2000" rows="2">${esc(r.reply || '')}</textarea></label>
       <div class="msg__foot">

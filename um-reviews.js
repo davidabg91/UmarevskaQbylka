@@ -131,7 +131,7 @@
       + '<span class="rv__ok"><svg class="ico" aria-hidden="true"><use href="#i-shield"/></svg>Потвърдена покупка' + (r.purchased_on ? ' · ' + monthBg(r.purchased_on) : '') + '</span>'
       + '<time datetime="' + esc(String(r.created_at).slice(0, 10)) + '">' + dateBg(r.created_at) + '</time></header>'
       + (r.body ? '<p class="rv__body">' + esc(r.body).replace(/\n/g, '<br>') + '</p>' : '')
-      + (r.photo_url ? '<a class="rv__photo" href="' + esc(r.photo_url) + '" target="_blank" rel="noopener"><img src="' + esc(r.photo_url) + '" alt="Снимка от ' + esc(r.author) + '" loading="lazy" decoding="async"></a>' : '')
+      + (r.photo_url ? '<a class="rv__photo" data-zoom href="' + esc(r.photo_url) + '" target="_blank" rel="noopener"><img src="' + esc(r.photo_url) + '" alt="Снимка от ' + esc(r.author) + '" loading="lazy" decoding="async"></a>' : '')
       + (r.reply ? '<div class="rv__reply"><b>Отговор от Умаревска Ябълка</b><p>' + esc(r.reply).replace(/\n/g, '<br>') + '</p></div>' : '')
       + '</article>';
   }

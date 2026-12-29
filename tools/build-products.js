@@ -28,7 +28,7 @@ const write = (f, s) => fs.writeFileSync(path.join(ROOT, f), s);
 const exists = f => fs.existsSync(path.join(ROOT, f));
 const today = new Date().toISOString().slice(0, 10);
 const MANIFEST = 'products-pages.js';
-const VER = { css: 7, js: 10, rv: 3 };   /* вдигат се при промяна на product.css / um-products.js / um-reviews.js */
+const VER = { css: 7, js: 10, rv: 4, ph: 1 };   /* вдигат се при промяна на product.css / um-products.js / um-reviews.js / um-photo.js */
 
 function replaceOnce(s, re, to, what) {
   if (!re.test(s)) throw new Error('Шаблонът не съдържа: ' + what);
@@ -102,7 +102,7 @@ function mirrorImages() {
   shell = replaceOnce(shell, /<script src="articles\.js[^"]*"><\/script>\s*<script src="article\.js[^"]*"><\/script>/,
     '<script src="' + MANIFEST + '?v=' + mv + '"></script>', 'скриптовете на статията');
   shell = replaceOnce(shell, /(<script src="script\.js[^"]*"><\/script>)/, shell.match(/<script src="script\.js[^"]*"><\/script>/)[0]
-    + '\n  <script src="um-products.js?v=' + VER.js + '"></script>\n  <script src="um-reviews.js?v=' + VER.rv + '"></script>', 'script.js');
+    + '\n  <script src="um-products.js?v=' + VER.js + '"></script>\n  <script src="um-reviews.js?v=' + VER.rv + '"></script>\n  <script src="um-photo.js?v=' + VER.ph + '"></script>', 'script.js');
   /* плаващ бутон за обаждане — за хората, които предпочитат да поръчат по телефона (същият като на началната страница) */
   shell = replaceOnce(shell, /(<script src="config\.js[^"]*"><\/script>)/, '<div class="wa-float">\n'
     + '    <a href="tel:+359896799117" class="wa-float__btn wa-float__call" title="Обадете се и поръчайте по телефона" aria-label="Обадете се">\n'
