@@ -234,7 +234,11 @@ html.fx .bs-spark{animation:bsSpark 4.6s ease-in-out infinite}
 .hero__word--gold .ch{
   background:linear-gradient(100deg,#c9972a,#f1cb62 28%,#fff1bd 50%,#eec158 72%,#c9972a);
   background-size:calc(var(--n,6)*100%) 100%;background-position:calc(var(--ci,0)/(var(--n,6) - 1)*100%) 0;
-  -webkit-background-clip:text;background-clip:text;color:transparent}
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+  /* краищата на Л, Я, К и А излизат извън кутията на буквата, а златото се рисува само в нея и ги режеше:
+     кутията е по-широка, буквите си остават на място, а преливането се смята по старата ширина */
+  padding-inline:.06em;margin-inline:-.06em;background-origin:content-box}
+.hero__word--gold .ch:nth-child(4),.hero__word--gold .ch:nth-child(6){margin-left:-.03em}   /* Л и А: малко въздух, за да не опират в Ъ и К */
 .hero__sub{margin:clamp(1.1rem,3vh,1.8rem) auto clamp(1.6rem,4vh,2.5rem);max-width:580px;font-size:clamp(1rem,1.9vw,1.22rem);color:rgba(255,255,255,.9);text-wrap:balance}
 .hero__cta{display:flex;gap:.9rem;justify-content:center;flex-wrap:wrap}
 .hero__meta{position:absolute;left:clamp(1.2rem,3vw,2.6rem);bottom:clamp(1.4rem,3.5vh,2.2rem);z-index:2;text-align:left;
