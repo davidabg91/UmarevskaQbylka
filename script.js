@@ -999,7 +999,7 @@ function renderOrderForm() {
         <input type="text" name="name" placeholder="Име и фамилия" aria-label="Име и фамилия" autocomplete="name" minlength="2" maxlength="120" required />
         <input type="tel" name="phone" placeholder="Телефон" aria-label="Телефон" autocomplete="tel" minlength="5" maxlength="40" required />
       </div>
-      <input type="email" name="email" placeholder="Имейл — за потвърждение на поръчката (по желание)" aria-label="Имейл" autocomplete="email" maxlength="160" />
+      <input type="email" name="email" placeholder="Имейл — за поръчката и пратката (по желание)" aria-label="Имейл" autocomplete="email" maxlength="160" />
 
       <span class="order-form__label">Как да получите поръчката</span>
       <div class="order-form__switch order-form__switch--3" role="radiogroup" aria-label="Начин на получаване">

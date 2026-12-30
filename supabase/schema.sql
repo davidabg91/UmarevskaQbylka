@@ -1026,3 +1026,65 @@ alter policy "public insert orders" on public.orders
     and done_at is null and review_token is null and review_invited_at is null
     and review_shared_at is null and review_shared_via is null
     and items_before is null and edited_at is null);
+
+-- ============================================================================
+--  Писмо „Пратката е изпратена“ (shipped): номерът на товарителницата и линк за проследяване, по веднъж за пратка.
+--  Тръгва, когато куриерът приеме пратката (по събитията в shipments), а не при създаването на товарителницата:
+--  тя често се прави предния ден и понякога се анулира.
+-- ============================================================================
+alter table public.email_settings drop constraint if exists email_settings_kind_check;
+alter table public.email_settings add constraint email_settings_kind_check check (kind in ('order', 'shipped', 'withdrawal', 'invite', 'voucher', 'thanks', 'reminder', 'holiday'));
+alter table public.email_log drop constraint if exists email_log_kind_check;
+alter table public.email_log add constraint email_log_kind_check check (kind in ('order', 'shipped', 'withdrawal', 'invite', 'voucher', 'thanks', 'reminder', 'holiday'));
+alter table public.email_log add column if not exists shipment_id uuid references public.shipments (id) on delete set null;
+create unique index if not exists email_log_shipped_once on public.email_log (shipment_id) where kind = 'shipped' and status in ('sending', 'sent');
+insert into public.email_settings (kind, enabled, options) values ('shipped', true, '{}') on conflict (kind) do nothing;
+
+-- Приетите от куриера пратки без писмо. Приета = има събитие, различно от регистрирането на товарителницата
+-- (Спиди: „Получена информация“, Pigeon: „Регистрирана пратка“; Еконт няма такова). Ръчно въведен номер не се
+-- проследява → 30 минути след записа, за да може да се поправи. По-стари от 2 дни и доставени не влизат.
+-- Неуспешно писмо се опитва пак след час, най-много 5 пъти.
+create or replace function public.um_shipped_candidates()
+returns table (shipment_id uuid, order_id uuid, order_code text, customer_name text, email text, items jsonb, courier text, number text,
+               receiver text, packs smallint, cod_amount numeric, price numeric, currency text, expected_at timestamptz, events jsonb, sent_at timestamptz)
+language sql stable security definer set search_path = public as $$
+  select s.id, o.id, o.code, o.customer_name, btrim(o.email), o.items, s.courier, s.number,
+         s.receiver, s.packs, s.cod_amount, s.price, s.currency, s.expected_at, s.events, a.at
+  from public.shipments s
+  join public.orders o on o.id = s.order_id
+  cross join lateral (
+    select case when s.manual then s.created_at + interval '30 minutes'
+           else (select min(nullif(e->>'time', '')::timestamptz) from jsonb_array_elements(s.events) e
+                  where e->>'text' !~* '^(получена информация|регистрирана)') end as at
+  ) a
+  where s.env = 'live' and s.cancelled_at is null and not s.final and s.delivered_at is null
+    and s.created_at > now() - interval '30 days'
+    and nullif(btrim(o.email), '') is not null and o.status <> 'cancelled'
+    and a.at <= now() and a.at > now() - interval '2 days'
+    and not exists (select 1 from public.email_log l where l.shipment_id = s.id and l.kind = 'shipped'
+                     and (l.status in ('sending', 'sent') or l.created_at > now() - interval '1 hour'))
+    and (select count(*) from public.email_log l where l.shipment_id = s.id and l.kind = 'shipped') < 5
+  order by a.at
+$$;
+revoke all on function public.um_shipped_candidates() from public, anon, authenticated;
+grant execute on function public.um_shipped_candidates() to service_role;
+
+-- статусите на пратките вече се обновяват на час през деня (преди: 4 пъти), за да тръгва писмото скоро след предаването
+select cron.unschedule(jobid) from cron.job where jobname = 'shipments-track';
+select cron.schedule('shipments-track', '20 6-18 * * *', $job$
+  select net.http_post(
+    url := 'https://cjxmwgnxxxteoodtqjsp.supabase.co/functions/v1/courier',
+    headers := '{"Content-Type":"application/json"}'::jsonb,
+    body := '{"action":"track"}'::jsonb,
+    timeout_milliseconds := 60000
+  );
+$job$);
+select cron.unschedule(jobid) from cron.job where jobname = 'shipped-emails';
+select cron.schedule('shipped-emails', '5,15,25,35,45,55 6-18 * * *', $job$
+  select net.http_post(
+    url := 'https://cjxmwgnxxxteoodtqjsp.supabase.co/functions/v1/emails',
+    headers := '{"Content-Type":"application/json"}'::jsonb,
+    body := '{"action":"shipped"}'::jsonb,
+    timeout_milliseconds := 60000
+  );
+$job$);

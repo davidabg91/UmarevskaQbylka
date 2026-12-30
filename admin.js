@@ -1082,6 +1082,7 @@
   const MAILS = {
     order: { name: 'Потвърждение на поръчка', when: () => 'Веднага след всяка поръчка, в която клиентът е оставил имейл.',
       off: 'Законът изисква клиентът да получи потвърждение на поръчката си. Ако спрете писмото, трябва да го давате по друг начин.\n\nДа го спра ли все пак?' },
+    shipped: { name: 'Пратката е изпратена', when: () => 'Когато куриерът приеме пратката, обикновено до час след това. В писмото са номерът на товарителницата, бутон за проследяване, очакваната дата и сумата за плащане. Ако анулирате товарителницата преди предаването, писмо не тръгва. При ръчно въведен номер тръгва след половин час.' },
     withdrawal: { name: 'Потвърждение за отказ от договор', when: () => 'Веднага след като клиент подаде отказ през формата в Общите условия.',
       off: 'Законът изисква да потвърдите всеки получен отказ, а сайтът казва на клиента, че писмото е изпратено.\n\nДа го спра ли все пак?' },
     invite: { name: 'Покана за отзив', when: () => 'Веднъж за всяка поръчка, 2 дни след като стане „Завършена“. Тръгва всяка сутрин около 9 часа.' },
@@ -1312,7 +1313,7 @@
   }
   function mailOutView() {
     return `<div class="card"><div class="card__head"><h2>Отписани адреси</h2><small>${num(S.optouts.length)}</small></div>
-        <p class="note">На тези хора не се пращат покани за отзив, благодарствени писма, подсещания и празнични писма. Потвържденията на поръчките продължават да идват. Клиентът се отписва сам от линка в писмото, а ако ви се обади или ви пише, добавете го тук.</p>
+        <p class="note">На тези хора не се пращат покани за отзив, благодарствени писма, подсещания и празнични писма. Потвържденията на поръчките и писмата с товарителница продължават да идват. Клиентът се отписва сам от линка в писмото, а ако ви се обади или ви пише, добавете го тук.</p>
         <form class="bar" id="optForm" style="margin:1rem 0"><input class="search" type="email" name="email" required maxlength="320" placeholder="Имейл на клиента" aria-label="Имейл на клиента" /><button class="btn btn--green btn--sm">Отпиши</button></form>
         ${S.optouts.length ? `<div class="tablewrap"><table><thead><tr><th>Имейл</th><th>Кога</th><th>Как</th><th></th></tr></thead><tbody>${S.optouts.map(x =>
           `<tr><td>${esc(x.email)}</td><td>${esc(fmtDT(x.created_at))}</td><td>${x.source === 'link' ? 'сам, от писмото' : 'добавен от вас'}</td><td class="num"><button class="btn btn--ghost btn--sm" data-moptdel="${esc(x.id)}">Махни</button></td></tr>`).join('')}</tbody></table></div>`
@@ -2102,6 +2103,16 @@
           <label class="field">Номер<input id="mnNumber" maxlength="40" class="mono" /></label></div>
         <div class="actions"><button class="btn btn--ghost btn--sm" data-lb="manual">Запази номера</button></div></details>`;
   }
+  /* писмото с товарителницата до клиента */
+  function shipMail(s, o) {
+    const x = S.mailLog.find(m => m.shipment_id === s.id && m.status === 'sent');
+    const t = x ? 'изпратен на клиента ' + fmtDT(x.created_at)
+      : s.cancelled_at || s.final || s.env === 'demo' || !o ? ''
+      : !o.email ? 'клиентът не е оставил имейл'
+      : !mailSet('shipped').enabled ? 'писмото е спряно в „Имейли“'
+      : s.manual || NOT_SENT.test([s.status_en, s.status].join(' ')) ? 'тръгва, когато куриерът приеме пратката' : '';
+    return t ? `<dt>Имейл</dt><dd class="note">${esc(t)}</dd>` : '';
+  }
   function shipCard(s) {
     const ev = (s.events || []).slice().reverse();
     const row = e => `<li><time>${esc(e.time ? fmtDT(e.time) : '')}</time><span>${esc(e.text)}</span>${e.place ? `<small>${esc(e.place)}</small>` : ''}</li>`;
@@ -2117,7 +2128,8 @@
         ${s.price != null ? `<dt>Доставка</dt><dd>${cur(s.price, s.currency)} <span class="note">— плаща получателят</span></dd>` : ''}
         ${s.weight_kg ? `<dt>Тегло</dt><dd>${esc(String(+s.weight_kg).replace('.', ','))} кг${s.packs > 1 ? ', ' + esc(s.packs) + ' пакета' : ''}</dd>` : ''}
         ${s.delivered_at ? `<dt>Доставена</dt><dd>${esc(fmtDT(s.delivered_at))}</dd>` : s.expected_at && !s.final ? `<dt>Очаквана</dt><dd>${esc(fmtDate(s.expected_at))}</dd>` : ''}
-        ${s.tracked_at && !s.manual ? `<dt>Проверено</dt><dd class="note">${esc(fmtDT(s.tracked_at))}</dd>` : ''}</dl>
+        ${s.tracked_at && !s.manual ? `<dt>Проверено</dt><dd class="note">${esc(fmtDT(s.tracked_at))}</dd>` : ''}
+        ${shipMail(s, o)}</dl>
       ${warn ? `<p class="demo-note">${warn}</p>` : ''}
       ${ev.length ? `<ol class="tl">${ev.slice(0, 4).map(row).join('')}</ol>${ev.length > 4 ? `<details class="tlmore"><summary>Още ${ev.length - 4} събития</summary><ol class="tl">${ev.slice(4).map(row).join('')}</ol></details>` : ''}` : ''}
       <div class="actions">

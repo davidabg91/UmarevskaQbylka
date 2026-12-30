@@ -4,19 +4,21 @@
 //   previews { kind?, draft? } (само собственикът)       → как изглежда всяко писмо, с примерни данни и същите шаблони, с които се праща;
 //                                                    draft = още незапазена редакция на подсещането или празничното писмо (kind)
 //   waiting  {}          (само собственикът)       → кой предстои да получи благодарственото писмо, подсещането и празничното писмо и кога
+//   shipped  {}          (по график, на 10 минути през деня) → товарителницата до клиента, щом куриерът приеме пратката
 //   thanks   {}          (по график, веднъж на ден) → ваучер и писмо за клиентите с отзив от 5 звезди, които отдавна не са поръчвали
 //   reminder {}          (по график, веднъж на ден) → подсещане за клиентите, които отдавна не са поръчвали, със или без отзив
 //   holiday  {}          (по график, на 15 минути през деня) → празничният поздрав от избраната в панела дата, на части
 //   unsubscribe { id }   (от страницата otpisvane.html) → адресът повече не получава покани за отзив и отстъпки
 // POST ?unsub=<id> прави същото — това е отписването с един клик, което Gmail и Outlook показват до подателя.
 //
-// Тези три не вярват на заявката: базата решава кой отговаря на условията (um_*_candidates) и не допуска второ писмо, а спряното от панела не тръгва. Затова е безопасно адресът да е публичен.
+// Писмата по график не вярват на заявката: базата решава кой отговаря на условията (um_*_candidates) и не допуска второ писмо, а спряното от панела не тръгва. Затова е безопасно адресът да е публичен.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { deliver, mailSettings, okEmail } from "../_shared/outbox.ts";
 import { renderOrder } from "../_shared/t-order.ts";
 import { imgOf, nameOf, renderInvite, renderVoucher } from "../_shared/t-reviews.ts";
 import { HOLIDAYS, holidayCampaign, holidayDefaults, holidayOptions, renderHoliday } from "../_shared/t-holiday.ts";
 import { REMINDER, reminderOptions, renderReminder } from "../_shared/t-reminder.ts";
+import { renderShipped } from "../_shared/t-shipped.ts";
 import { renderThanks } from "../_shared/t-thanks.ts";
 import { renderWithdrawal } from "../_shared/t-withdrawal.ts";
 
@@ -173,6 +175,10 @@ const ACTIONS: Record<string, (x: Ctx) => Promise<object>> = {
     const order = { ...who, code: "UY-PRIMER", created_at: now, items, total, subtotal: total, delivery: "office", courier: "econt", city: "гр. Ловеч", office_name: "Офис „Център“" };
     const out = {
       order: renderOrder(order),
+      shipped: renderShipped({
+        ...who, order_code: order.code, items, courier: "econt", number: "1051234567890", receiver: "Офис: Ловеч, Офис „Център“", packs: 1,
+        cod_amount: total, price: 4.2, currency: "EUR", expected_at: new Date(Date.now() + 86400000).toISOString(), events: [],
+      }),
       withdrawal: renderWithdrawal({ ...who, created_at: now, message: "Отказвам се от договора за покупка на:\n1 × Натурален ябълков сок\n\nПоръчка: UY-PRIMER\nИме: Мария Георгиева" }),
       invite: renderInvite(order, list.map((p) => ({ name: nameOf(p), img: imgOf(p), url: SITE })), review),
       voucher: renderVoucher(who, { code: "OTZIV-PRIMER7", percent: review.percent }),
@@ -194,6 +200,25 @@ const ACTIONS: Record<string, (x: Ctx) => Promise<object>> = {
       roomToday(),
     ]);
     return { list, reminder, holiday, campaign, room, day_room: DAY_ROOM };
+  },
+
+  /* базата решава кои пратки са приети от куриера и още нямат писмо (um_shipped_candidates) */
+  async shipped() {
+    if (!Deno.env.get("RESEND_API_KEY")) return { skipped: "no-key" };
+    if (!(await mailSettings(sb)).shipped.enabled) return { skipped: "off" };
+    const { data, error } = await sb.rpc("um_shipped_candidates");
+    if (error) throw new Error("um_shipped_candidates: " + error.message);
+    let sent = 0, failed = 0;
+    for (const s of (data ?? []).filter((x: any) => okEmail(x.email)).slice(0, PER_RUN)) {
+      let ok = false;
+      const id = crypto.randomUUID();
+      try {
+        /* id → без запис в дневника писмото не тръгва; записът е уникален за пратката и второ извикване не праща пак */
+        ok = await deliver(sb, { kind: "shipped", id, to: s.email, name: s.customer_name, order_id: s.order_id, shipment_id: s.shipment_id, key: "shipped-" + id, ...renderShipped(s) });
+      } catch (e) { console.error(e); }
+      if (ok) sent++; else failed++;
+    }
+    return { sent, failed };
   },
 
   async thanks() {
