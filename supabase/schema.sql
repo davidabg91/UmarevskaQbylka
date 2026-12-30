@@ -1069,16 +1069,7 @@ $$;
 revoke all on function public.um_shipped_candidates() from public, anon, authenticated;
 grant execute on function public.um_shipped_candidates() to service_role;
 
--- статусите на пратките вече се обновяват на час през деня (преди: 4 пъти), за да тръгва писмото скоро след предаването
-select cron.unschedule(jobid) from cron.job where jobname = 'shipments-track';
-select cron.schedule('shipments-track', '20 6-18 * * *', $job$
-  select net.http_post(
-    url := 'https://cjxmwgnxxxteoodtqjsp.supabase.co/functions/v1/courier',
-    headers := '{"Content-Type":"application/json"}'::jsonb,
-    body := '{"action":"track"}'::jsonb,
-    timeout_milliseconds := 60000
-  );
-$job$);
+-- статусите се обновяват 4 пъти на ден (shipments-track по-горе) и при отваряне на пратките в панела; писмото тръгва до 10 минути след това
 select cron.unschedule(jobid) from cron.job where jobname = 'shipped-emails';
 select cron.schedule('shipped-emails', '5,15,25,35,45,55 6-18 * * *', $job$
   select net.http_post(
