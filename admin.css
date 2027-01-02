@@ -526,3 +526,10 @@ table.codes .linkbtn{font-size:.78rem;color:var(--green)}
   .side__who{display:none}
   .side__foot{padding:.35rem}
 }
+
+/* чакат изчерпан продукт */
+.wait{margin-top:1.1rem}
+.wait__head{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin-bottom:.5rem}
+.wait__head .btn{margin-left:auto}
+.wait .items span{min-width:0;overflow-wrap:anywhere}
+.wait .items li{align-items:center}

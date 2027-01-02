@@ -1212,7 +1212,7 @@ html.inner.fx .preloader.fade-out .preloader__content{opacity:0;transform:transl
 .promo__msg.is-bad{color:#8f1d22}
 .promo[hidden],.promo [hidden]{display:none}
 /* известие „кодът е запазен“ при отваряне на линк с ?kod= */
-.promo-toast{position:fixed;z-index:90;left:50%;bottom:1.2rem;display:flex;align-items:center;gap:.8rem;width:min(460px,calc(100% - 2rem));padding:.85rem 1rem;border-radius:16px;background:var(--ink);color:#fff;box-shadow:0 22px 50px -18px rgba(0,0,0,.55);transform:translate(-50%,140%);opacity:0;transition:transform .45s cubic-bezier(.2,.8,.2,1),opacity .45s}
+.promo-toast{position:fixed;z-index:120;left:50%;bottom:1.2rem;display:flex;align-items:center;gap:.8rem;width:min(460px,calc(100% - 2rem));padding:.85rem 1rem;border-radius:16px;background:var(--ink);color:#fff;box-shadow:0 22px 50px -18px rgba(0,0,0,.55);transform:translate(-50%,140%);opacity:0;transition:transform .45s cubic-bezier(.2,.8,.2,1),opacity .45s}
 .promo-toast.is-on{transform:translate(-50%,0);opacity:1}
 .promo-toast>span{font-size:1.5rem;line-height:1}
 .promo-toast p{flex:1;margin:0;font-size:.9rem;line-height:1.4;color:rgba(255,255,255,.88)}
@@ -1414,3 +1414,22 @@ html.fx .consent{animation:consentIn .55s cubic-bezier(.2,.7,.2,1) both}
 .withdraw__status.is-error{color:var(--red)}
 .withdraw .order-form__hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
 .withdraw [hidden]{display:none}
+
+/* ===== изчерпан продукт и прозорецът „Уведоми ме“ ===== */
+.variety--out .variety__top img{filter:grayscale(.75) opacity(.72)}
+.variety__promo--out{background:var(--ink);box-shadow:0 10px 20px -10px var(--ink)}
+.variety--featured .variety__promo--out{right:auto;left:1.45rem}
+.variety p.variety__out{margin:0 0 .95rem;font-size:.92rem;line-height:1.5;color:#473f37}
+.variety--out .variety__buy{width:100%;flex-wrap:wrap}
+.variety--out .variety__price{font-size:1.45rem;white-space:nowrap}
+.variety--featured.variety--out .variety__price{font-size:2.1rem}
+.variety--out .variety__price small{font-family:var(--font-b);font-size:.85rem;font-weight:600;color:var(--muted)}
+.stock-dlg{width:min(460px,calc(100% - 2rem));max-height:calc(100dvh - 2rem);margin:auto;padding:2rem;border:0;border-radius:28px;background:var(--cream);color:var(--ink);box-shadow:var(--shadow-lg);overflow-y:auto}
+.stock-dlg::backdrop{background:rgba(14,10,7,.62);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
+.stock-dlg .modal__close{position:absolute;top:1rem;right:1rem;float:none;margin:0}
+.stock-dlg .btn[type="submit"]{width:100%;justify-content:center}
+.stock-dlg p.stock-dlg__fine{margin:0;font-size:.82rem;line-height:1.5;text-align:center}
+.stock-dlg__fine a{color:var(--green);text-decoration:underline;text-underline-offset:3px}
+.stock-dlg .order-done{text-align:center}
+.stock-dlg .order-done p{overflow-wrap:anywhere}
+@media(max-width:480px){.stock-dlg{padding:1.5rem 1.2rem}}

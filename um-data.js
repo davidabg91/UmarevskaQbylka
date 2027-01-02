@@ -140,6 +140,12 @@
       if (mode === 'off') return Promise.reject(new Error('not-configured'));
       if (mode === 'demo') {
         if (name === 'um_check_discount') return Promise.resolve(demoCheck(args && args.p_code));
+        if (name === 'um_stock_subscribe') {
+          var pr = demoRead('products').filter(function (x) { return x.id === args.p_product && x.active; })[0], mail = args.p_contact.indexOf('@') > 0;
+          if (!pr) return Promise.resolve('gone');
+          if (!pr.sold_out) return Promise.resolve('available');
+          return API.insert('stock_alerts', { product_id: pr.id, email: mail ? args.p_contact : null, phone: mail ? null : args.p_contact, notified_at: null }).then(function () { return 'ok'; });
+        }
         return Promise.reject(new Error('demo'));
       }
       return fetch(BASE + '/rest/v1/rpc/' + name, { method: 'POST', headers: headers(), body: JSON.stringify(args || {}) })

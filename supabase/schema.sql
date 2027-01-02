@@ -1079,3 +1079,126 @@ select cron.schedule('shipped-emails', '5,15,25,35,45,55 6-18 * * *', $job$
     timeout_milliseconds := 60000
   );
 $job$);
+
+-- ============================================================================
+--  Изчерпани продукти и списък с чакащите (stock_alerts)
+--  sold_out     — продуктът стои в магазина с надпис „Изчерпан“, но не може да се поръча
+--  restocked_at — кога последно е станал наличен (попълва го тригерът)
+--  Клиентът оставя имейл ИЛИ телефон. На имейлите писмото (вид stock) тръгва само, около 3–8 минути след като
+--  продуктът стане наличен — за да може грешно превключване да се върне. На телефоните се обажда собственикът
+--  (раздел „Чакат наличност“ в панела).
+-- ============================================================================
+alter table public.products add column if not exists sold_out boolean not null default false;
+alter table public.products add column if not exists restocked_at timestamptz;
+
+create or replace function public.um_product_restocked()
+returns trigger language plpgsql set search_path = public as $$
+begin
+  new.restocked_at := case when new.active and not new.sold_out and not (old.active and not old.sold_out) then now() else old.restocked_at end;
+  return new;
+end $$;
+revoke all on function public.um_product_restocked() from public, anon, authenticated;
+create or replace trigger um_product_restocked before update on public.products for each row execute function public.um_product_restocked();
+
+create table if not exists public.stock_alerts (
+  id          uuid primary key default gen_random_uuid(),
+  created_at  timestamptz not null default now(),
+  product_id  uuid not null references public.products (id) on delete cascade,
+  email       text check (char_length(email) <= 160),
+  phone       text check (char_length(phone) <= 20),
+  notified_at timestamptz,                                   -- писмото е пратено / собственикът е отбелязал, че се е обадил
+  check ((email is null) <> (phone is null))
+);
+-- един и същ човек чака даден продукт само веднъж
+create unique index if not exists stock_alerts_email_once on public.stock_alerts (product_id, email) where notified_at is null and email is not null;
+create unique index if not exists stock_alerts_phone_once on public.stock_alerts (product_id, phone) where notified_at is null and phone is not null;
+alter table public.stock_alerts enable row level security;
+revoke all on public.stock_alerts from anon, authenticated;
+grant select, update, delete on public.stock_alerts to authenticated;
+drop policy if exists "admin all stock_alerts" on public.stock_alerts;
+create policy "admin all stock_alerts" on public.stock_alerts for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
+-- Записване от сайта. Посетителите нямат достъп до таблицата, само до тази функция.
+-- Отговорът е еднакъв и за вече записан човек, за да не може да се проверява кой чака.
+create or replace function public.um_stock_subscribe(p_product uuid, p_contact text)
+returns text language plpgsql security definer set search_path = public as $$
+declare c text := btrim(coalesce(p_contact, '')); d text; p public.products;
+begin
+  select * into p from public.products where id = p_product and active;
+  if not found then return 'gone'; end if;
+  if not p.sold_out then return 'available'; end if;
+  -- таван срещу ботове: нормалният брой записвания е далеч под това
+  if (select count(*) from public.stock_alerts where created_at > now() - interval '1 hour') >= 100 then return 'busy'; end if;
+  if position('@' in c) > 0 then
+    c := lower(c);
+    if char_length(c) > 160 or c !~ '^[^[:space:]@<>,;]+@[^[:space:]@<>,;]+[.][^[:space:]@<>,;]{2,}$' then return 'invalid'; end if;
+    insert into public.stock_alerts (product_id, email) values (p_product, c) on conflict do nothing;
+  else
+    if c !~ '^[+]?[0-9 ()/.-]+$' then return 'invalid'; end if;
+    d := regexp_replace(c, '[^0-9+]', '', 'g');
+    d := regexp_replace(d, '^(00359|[+]359|359)0?', '0');       -- +359 88… → 088…
+    if d !~ '^(0[0-9]{8,9}|([+]|00)[0-9]{8,14})$' then return 'invalid'; end if;
+    insert into public.stock_alerts (product_id, phone) values (p_product, d) on conflict do nothing;
+  end if;
+  return 'ok';
+end $$;
+revoke all on function public.um_stock_subscribe(uuid, text) from public;
+grant execute on function public.um_stock_subscribe(uuid, text) to anon, authenticated;
+
+-- Изчерпан продукт не влиза в нова поръчка, дори да е останал в нечия кошница отпреди това.
+-- Номерата на редовете са „p-<продукт>-<грамаж>…“. Поръчките, които собственикът променя в панела, не се засягат.
+create or replace function public.um_order_sold_out()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare names text;
+begin
+  select string_agg(distinct p.name, ', ') into names
+    from jsonb_array_elements(case when jsonb_typeof(new.items) = 'array' then new.items else '[]'::jsonb end) i
+    join public.products p on p.id::text = substring(i->>'id' from '^p-([0-9a-f-]{36})')
+      or (i->>'id' not like 'p-%' and i->>'name' in (p.name, 'Ябълки ' || p.name))      -- вградените карти, ако базата е закъсняла
+   where p.sold_out;
+  if names is not null then raise exception 'UM_SOLD_OUT: %', names using errcode = 'P0001', hint = 'Продуктът е изчерпан.'; end if;
+  return new;
+end $$;
+revoke all on function public.um_order_sold_out() from public, anon, authenticated;
+create or replace trigger um_order_a_sold_out before insert on public.orders for each row execute function public.um_order_sold_out();
+
+-- писмото „Отново в наличност“ (stock)
+alter table public.email_settings drop constraint if exists email_settings_kind_check;
+alter table public.email_settings add constraint email_settings_kind_check check (kind in ('order', 'shipped', 'withdrawal', 'invite', 'voucher', 'thanks', 'reminder', 'holiday', 'stock'));
+alter table public.email_log drop constraint if exists email_log_kind_check;
+alter table public.email_log add constraint email_log_kind_check check (kind in ('order', 'shipped', 'withdrawal', 'invite', 'voucher', 'thanks', 'reminder', 'holiday', 'stock'));
+alter table public.email_log add column if not exists alert_id uuid references public.stock_alerts (id) on delete set null;
+create unique index if not exists email_log_stock_once on public.email_log (alert_id) where kind = 'stock' and status in ('sending', 'sent');
+insert into public.email_settings (kind, enabled, options) values ('stock', true, '{}') on conflict (kind) do nothing;
+
+-- Чакащите имейли за вече наличните продукти, по реда на записване. Неуспешно писмо се опитва пак след час, най-много 5 пъти.
+create or replace function public.um_stock_candidates()
+returns table (alert_id uuid, email text, product_id uuid, name text, category text, image_url text, sale_type text, price numeric, unit_label text)
+language sql stable security definer set search_path = public as $$
+  select a.id, a.email, p.id, p.name, p.category, p.image_url, p.sale_type, p.price, p.unit_label
+  from public.stock_alerts a
+  join public.products p on p.id = a.product_id
+  where a.notified_at is null and a.email is not null
+    and p.active and not p.sold_out and p.restocked_at < now() - interval '3 minutes'
+    and not exists (select 1 from public.email_log l where l.alert_id = a.id and (l.status in ('sending', 'sent') or l.created_at > now() - interval '1 hour'))
+    and (select count(*) from public.email_log l where l.alert_id = a.id) < 5
+  order by a.created_at
+$$;
+revoke all on function public.um_stock_candidates() from public, anon, authenticated;
+grant execute on function public.um_stock_candidates() to service_role;
+
+-- функцията се вика само когато има на кого да се пише
+select cron.unschedule(jobid) from cron.job where jobname in ('stock-emails', 'stock-cleanup');
+select cron.schedule('stock-emails', '*/5 * * * *', $job$
+  select net.http_post(
+    url := 'https://cjxmwgnxxxteoodtqjsp.supabase.co/functions/v1/emails',
+    headers := '{"Content-Type":"application/json"}'::jsonb,
+    body := '{"action":"stock"}'::jsonb,
+    timeout_milliseconds := 60000
+  ) where exists (select 1 from public.um_stock_candidates())
+      and exists (select 1 from public.email_settings where kind = 'stock' and enabled);
+$job$);
+-- Политиката за поверителност: уведомените се пазят 30 дни, чакащите — най-много 1 година
+select cron.schedule('stock-cleanup', '50 3 * * *', $job$
+  delete from public.stock_alerts where notified_at < now() - interval '30 days' or created_at < now() - interval '1 year';
+$job$);

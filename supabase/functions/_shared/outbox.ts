@@ -6,7 +6,7 @@ const API_KEY = Deno.env.get("RESEND_API_KEY") ?? "";
 const FROM = Deno.env.get("MAIL_FROM") || "Умаревска Ябълка <porachki@umarevska-yabalka.com>";
 const REPLY_TO = Deno.env.get("MAIL_REPLY_TO") || "";
 
-const KINDS = ["order", "shipped", "withdrawal", "invite", "voucher", "thanks", "reminder", "holiday"] as const;
+const KINDS = ["order", "shipped", "withdrawal", "invite", "voucher", "thanks", "reminder", "holiday", "stock"] as const;
 export type Kind = typeof KINDS[number];
 const MARKETING: Kind[] = ["thanks", "reminder", "holiday"];   // без запис в базата се смятат за спрени
 type Setting = { enabled: boolean; options: Record<string, any> };
@@ -39,6 +39,7 @@ type Mail = {
   id?: string;                            // номер на записа в дневника, ако писмото го съдържа (линкът за отписване)
   name?: string | null; order_id?: string; message_id?: string; code_id?: string;
   shipment_id?: string;                   // коя пратка: едно писмо за товарителница (пази го индекс в базата)
+  alert_id?: string;                      // кое записване за изчерпан продукт: едно писмо (пази го индекс в базата)
   campaign?: string;                      // кой празник: едно писмо на адрес за всеки (пази го индекс в базата)
   headers?: Record<string, string>;
 };
@@ -47,7 +48,7 @@ export async function deliver(sb: any, m: Mail): Promise<boolean> {
   const { error: logErr } = await sb.from("email_log").insert({
     id, kind: m.kind, email: m.to, name: m.name ?? null, subject: m.subject,
     order_id: m.order_id ?? null, message_id: m.message_id ?? null, code_id: m.code_id ?? null, ...(m.campaign ? { campaign: m.campaign } : {}),
-    ...(m.shipment_id ? { shipment_id: m.shipment_id } : {}),
+    ...(m.shipment_id ? { shipment_id: m.shipment_id } : {}), ...(m.alert_id ? { alert_id: m.alert_id } : {}),
   });
   if (logErr) {
     console.error("email_log:", logErr.message);

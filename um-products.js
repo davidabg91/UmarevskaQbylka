@@ -100,8 +100,15 @@
       .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   }
 
+  /* изчерпан: вижда се, но вместо поръчка има бутон за уведомяване (прозорецът е в script.js) */
+  function outHtml(p) {
+    return '<p class="product__unit"><strong>' + fromOf(p) + ' €</strong> / ' + esc(unitOf(p)) + (volOf(p) ? ' · ' + volLabel(volOf(p)) + ' · ' + perLitre(p) : '') + '</p>'
+      + '<p class="product__out"><b>В момента е изчерпан.</b> Оставете имейл или телефон и ще ви уведомим, когато пак може да се поръча.</p>'
+      + '<button type="button" class="btn btn--primary" data-notify="' + esc(p.id) + '" data-name="' + esc(nameOf(p)) + '">Уведоми ме при наличност</button>';
+  }
   /* блокът за поръчка: грамаж или брой, цена, бутон */
   function orderHtml(p, si, mult) {
+    if (p.sold_out) return outHtml(p);
     si = si || 0;
     var promo = promoOf(p), unit = priceOf(p, si), base = baseOf(p, si), sizes = sizesOf(p);
     var first = mult || (p.sale_type === 'kg' ? weightsOf(p)[0] : 1);
@@ -124,7 +131,7 @@
     var extra = p.lead && p.description && clean(p.description) !== desc ? clean(p.description) : '';
     return '<nav class="product__crumbs" aria-label="Път до страницата"><a href="./">Начало</a><span aria-hidden="true">›</span><a href="./#shop">Магазин</a><span aria-hidden="true">›</span><span>' + esc(name) + '</span></nav>'
       + '<div class="product__grid" style="--c:' + color(p.color) + '">'
-      + '<div class="product__media' + (wholePage(p) ? ' product__media--full' : '') + '"><img src="' + esc(imgOf(p)) + '"' + fbAttr(p) + ' alt="' + esc(name) + ' — ' + BRAND + '" fetchpriority="high" />'
+      + '<div class="product__media' + (wholePage(p) ? ' product__media--full' : '') + (p.sold_out ? ' is-out' : '') + '"><img src="' + esc(imgOf(p)) + '"' + fbAttr(p) + ' alt="' + esc(name) + ' — ' + BRAND + '" fetchpriority="high" />'
       + (p.note && !whole(p) ? '<span class="product__note" aria-hidden="true">' + esc(p.note) + '</span>' : '') + '</div>'
       + '<div class="product__info">'
       + '<span class="post__cat">' + esc(p.badge || CATS[p.category] || 'Магазин') + '</span>'
@@ -150,7 +157,7 @@
   function moreCard(p, url) {
     var d = descOf(p);
     return '<a class="post" href="' + esc(url) + '"><div class="post__cover' + (whole(p) ? ' post__cover--whole' : '') + '"><img src="' + esc(imgOf(p)) + '"' + fbAttr(p) + ' alt="' + esc(nameOf(p)) + '" loading="lazy" decoding="async"></div>'
-      + '<div class="post__body"><span class="post__cat">' + fromOf(p) + ' € / ' + esc(unitOf(p)) + '</span><h3 class="post__title">' + esc(nameOf(p)) + '</h3>'
+      + '<div class="post__body"><span class="post__cat">' + fromOf(p) + ' € / ' + esc(unitOf(p)) + (p.sold_out ? ' · изчерпан' : '') + '</span><h3 class="post__title">' + esc(nameOf(p)) + '</h3>'
       + '<p class="post__excerpt">' + esc(d.length > 130 ? d.slice(0, 127).replace(/\s+\S*$/, '') + '…' : d) + '</p>'
       + '<span class="post__more">Към продукта <svg class="ico"><use href="#i-arrow"/></svg></span></div></a>';
   }
@@ -195,7 +202,7 @@
   function schema(p, url) {
     var name = nameOf(p), desc = descOf(p), vars = variantsOf(p), group = vars.length > 1;
     var offer = function (price, link) {
-      return { '@type': 'Offer', url: link, priceCurrency: 'EUR', price: price.toFixed(2), availability: 'https://schema.org/InStock',
+      return { '@type': 'Offer', url: link, priceCurrency: 'EUR', price: price.toFixed(2), availability: 'https://schema.org/' + (p.sold_out ? 'OutOfStock' : 'InStock'),
         itemCondition: 'https://schema.org/NewCondition', seller: { '@type': 'Organization', '@id': SITE + '#organization', name: BRAND, url: SITE },
         hasMerchantReturnPolicy: returnPolicy(p) };
     };
@@ -290,7 +297,7 @@
   }
   root.addEventListener('click', function (e) {
     var p = current, box = e.target.closest('#productOrder');
-    if (!p || !box) return;
+    if (!p || p.sold_out || !box) return;
     var sizes = sizesOf(p), sAct = box.querySelector('.vs.active'), si = sAct ? +sAct.dataset.si : 0;
     var unit = priceOf(p, si), promo = promoOf(p);
     var setPrice = function (mult) {
@@ -365,6 +372,7 @@
         return;
       }
       bind(live);
+      var media = root.querySelector('.product__media'); if (media) media.classList.toggle('is-out', !!live.sold_out);
       if (box) {   /* изборът, направен преди базата да отговори, се запазва */
         var sNow = box.querySelector('.vs.active'), wNow = box.querySelector('.vw.active'), qNow = box.querySelector('.qv');
         box.innerHTML = orderHtml(live, sNow ? Math.min(+sNow.dataset.si, Math.max(0, sizesOf(live).length - 1)) : 0,

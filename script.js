@@ -512,7 +512,7 @@ const imgFb = u => localImg(u) ? ' data-fb="' + String(u).replace(/&/g, '&amp;')
       ? `<a data-plink href="produkt.html?id=${encodeURIComponent(p.id)}#info">${Array.isArray(p.nutrition) && p.nutrition.length ? 'Съхранение и хранителна стойност' : 'Съхранение'}</a>` : '';
     return a.length || more ? `<p class="variety__legal">${a.map(esc).join(' · ')}${a.length && more ? ' · ' : ''}${more}</p>` : '';
   }
-  const promoBadge = p => promoOf(p) ? `<span class="variety__promo">${esc(p.promo_label || '−' + fmtNum(promoOf(p)) + '%')}</span>` : '';
+  const promoBadge = p => p.sold_out ? '<span class="variety__promo variety__promo--out">Изчерпан</span>' : promoOf(p) ? `<span class="variety__promo">${esc(p.promo_label || '−' + fmtNum(promoOf(p)) + '%')}</span>` : '';
   /* средната оценка от одобрените отзиви — като в големите магазини; без отзиви не се показва нищо.
      Линкът води към отзивите на продукта (um-products.js го насочва към готовата страница). */
   const rates = new Map();
@@ -523,10 +523,14 @@ const imgFb = u => localImg(u) ? ' data-fb="' + String(u).replace(/&/g, '&amp;')
       + `<span class="vr-stars" style="--v:${Math.round(avg * 10) / 10}" aria-hidden="true"></span><b>${one}</b><span>(${r.n === 1 ? '1 отзив' : r.n + ' отзива'})</span></a>`;
   }
 
+  /* изчерпан продукт: вместо грамажи и „Поръчай“ — цена за ориентир и бутон за уведомяване (UMStock) */
+  const outHtml = (p, sm) => `<p class="variety__out">Изчерпан е. Оставете имейл или телефон и ще ви уведомим, когато пак го има.</p>
+    <div class="variety__buy"><span class="variety__price">${sizesOf(p).length > 1 ? '<small>от</small> ' : ''}${fmtPrice(Math.min(...(sizesOf(p).length ? sizesOf(p).map((s, i) => priceOf(p, i)) : [priceOf(p)])))} € <small>/ ${esc(p.sale_type === 'kg' ? 'кг' : p.unit_label || 'бр.')}</small></span><button type="button" class="btn btn--dark${sm ? ' btn--sm' : ''}" data-notify="${esc(p.id)}" data-name="${esc(p.category === 'variety' ? 'Ябълки ' + p.name : p.name)}">Уведоми ме</button></div>`;
+
   function card(p) {
     if (p.featured) {
       const bullets = Array.isArray(p.bullets) ? p.bullets : [];
-      return `<article class="variety variety--featured reveal" style="--c:${color(p.color)}" data-category="${esc(p.category)}" data-pid="${esc(p.id)}">
+      return `<article class="variety variety--featured${p.sold_out ? ' variety--out' : ''} reveal" style="--c:${color(p.color)}" data-category="${esc(p.category)}" data-pid="${esc(p.id)}">
         <div class="variety__top variety__top--juice">
           <span class="juice__blob" aria-hidden="true"></span>
           <figure class="juice__photo"><img src="${esc(imgSrc(p.image_url))}"${imgFb(p.image_url)} alt="${esc(p.name)}" loading="lazy" /></figure>
@@ -540,12 +544,12 @@ const imgFb = u => localImg(u) ? ' data-fb="' + String(u).replace(/&/g, '&amp;')
           ${legal(p)}
           <div class="variety__footer-featured">
             ${p.tag ? `<span class="variety__tag variety__tag--green">${esc(p.tag)}</span>` : ''}
-            <div class="variety__order">${controls(p)}<div class="variety__buy">${priceHtml(p)}<button class="btn btn--primary vadd">Поръчай</button></div></div>
+            <div class="variety__order">${p.sold_out ? outHtml(p) : `${controls(p)}<div class="variety__buy">${priceHtml(p)}<button class="btn btn--primary vadd">Поръчай</button></div>`}</div>
           </div>
         </div>
       </article>`;
     }
-    return `<article class="variety reveal" style="--c:${color(p.color)}" data-category="${esc(p.category)}" data-pid="${esc(p.id)}" data-tilt>
+    return `<article class="variety${p.sold_out ? ' variety--out' : ''} reveal" style="--c:${color(p.color)}" data-category="${esc(p.category)}" data-pid="${esc(p.id)}" data-tilt>
       <div class="variety__top${/-full\.(?:jpe?g|png|webp)$/i.test(p.image_url || '') ? ' variety__top--whole' : ''}"><img src="${esc(imgSrc(p.image_url))}"${imgFb(p.image_url)} alt="${esc(p.name)}" loading="lazy" /></div>
       ${promoBadge(p)}
       <h3>${esc(p.name)}</h3>
@@ -553,7 +557,7 @@ const imgFb = u => localImg(u) ? ' data-fb="' + String(u).replace(/&/g, '&amp;')
       <p>${esc(p.description || '')}</p>
       ${legal(p)}
       ${p.tag ? `<span class="variety__tag">${esc(p.tag)}</span>` : ''}
-      <div class="variety__order${sizesOf(p).length ? ' variety__order--sized' : ''}">${sizesOf(p).length ? '<span class="variety__cap" aria-hidden="true">Размери</span>' : ''}${controls(p)}<div class="variety__buy">${priceHtml(p)}<button class="btn btn--primary btn--sm vadd">Поръчай</button></div></div>
+      ${p.sold_out ? `<div class="variety__order">${outHtml(p, true)}</div>` : `<div class="variety__order${sizesOf(p).length ? ' variety__order--sized' : ''}">${sizesOf(p).length ? '<span class="variety__cap" aria-hidden="true">Размери</span>' : ''}${controls(p)}<div class="variety__buy">${priceHtml(p)}<button class="btn btn--primary btn--sm vadd">Поръчай</button></div></div>`}
     </article>`;
   }
   function planCard(pl) {
@@ -590,7 +594,7 @@ const imgFb = u => localImg(u) ? ' data-fb="' + String(u).replace(/&/g, '&amp;')
   if (grid) grid.addEventListener('click', e => {
     const cardEl = e.target.closest('.variety[data-pid]');
     if (!cardEl) return;
-    const p = byId.get(cardEl.dataset.pid); if (!p) return;
+    const p = byId.get(cardEl.dataset.pid); if (!p || p.sold_out) return;
     const sz = e.target.closest('.vs');
     if (sz) cardEl.querySelectorAll('.vs').forEach(b => b.classList.toggle('active', b === sz));
     const sAct = cardEl.querySelector('.vs.active'), si = sAct ? +sAct.dataset.si : 0, size = sizesOf(p)[si];
@@ -637,7 +641,7 @@ const imgFb = u => localImg(u) ? ' data-fb="' + String(u).replace(/&/g, '&amp;')
   function giftSetup() {
     const el = giftEl; if (!el || el.dataset.on) return;
     const p = byId.get(giftId);
-    if ((!p || 'off' in el.dataset) && !/[?&]gift=preview\b/.test(location.search)) return;
+    if ((!p || p.sold_out || 'off' in el.dataset) && !/[?&]gift=preview\b/.test(location.search)) return;
     if (p) {
       el.querySelector('#giftPrice').textContent = fmtPrice(priceOf(p));
       if (p.image_url) el.querySelector('.gift__frame img').src = imgSrc(p.image_url);
@@ -792,6 +796,16 @@ const UM_DATA = window.UMData || { mode: 'off', insert: () => Promise.resolve({ 
 const UM_PHONE = '089 679 9117';
 const PICKUPS = ['с. Умаревци (обект 1)', 'с. Брестовец, Плевен (обект 2)', 'с. Калейца, на пътя за Троян (обект 3)'];
 const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/* кратко съобщение долу на екрана */
+function umToast(icon, html) {
+  const n = document.createElement('div');
+  n.className = 'promo-toast'; n.setAttribute('role', 'status');
+  n.innerHTML = '<span>' + icon + '</span><p>' + html + '</p><button type="button" aria-label="Затвори">✕</button>';
+  n.querySelector('button').addEventListener('click', () => n.remove());
+  document.body.appendChild(n);
+  setTimeout(() => n.classList.add('is-on'), 60);
+  setTimeout(() => { n.classList.remove('is-on'); setTimeout(() => n.remove(), 500); }, 9000);
+}
 /* код за отстъпка от линк (?kod=…): пази се, докато не се използва, и се прилага сам във формата за поръчка */
 const PROMO_KEY = 'um_promo_code';
 (function () {
@@ -803,13 +817,7 @@ const PROMO_KEY = 'um_promo_code';
     history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash);
     if (!code) return;
     localStorage.setItem(PROMO_KEY, code);
-    const n = document.createElement('div');
-    n.className = 'promo-toast'; n.setAttribute('role', 'status');
-    n.innerHTML = '<span>🎁</span><p><b>Кодът ' + escHtml(code) + ' е запазен.</b> Ще се приложи сам, когато завършите поръчката.</p><button type="button" aria-label="Затвори">✕</button>';
-    n.querySelector('button').addEventListener('click', () => n.remove());
-    document.body.appendChild(n);
-    setTimeout(() => n.classList.add('is-on'), 60);
-    setTimeout(() => { n.classList.remove('is-on'); setTimeout(() => n.remove(), 500); }, 9000);
+    umToast('🎁', '<b>Кодът ' + escHtml(code) + ' е запазен.</b> Ще се приложи сам, когато завършите поръчката.');
   } catch (e) {}
 })();
 const orderCode = () => 'UY-' + Math.random().toString(36).slice(2, 7).toUpperCase();
@@ -1339,6 +1347,8 @@ function renderOrderForm() {
           promo.code = ''; promo.percent = 0; try { localStorage.removeItem(PROMO_KEY); } catch (e) {}
           paintPromo();
           err.textContent = 'Кодът за отстъпка вече е използван или не е валиден, затова го махнахме. Натиснете отново бутона, за да поръчате без него.';
+        } else if (/UM_SOLD_OUT/.test(res.message || '')) {      /* свършил е, докато клиентът е попълвал формата */
+          err.textContent = 'Междувременно се изчерпа: ' + res.message.replace(/^.*UM_SOLD_OUT:\s*/, '') + '. Затворете прозореца и отворете поръчката отново от кошницата, за да продължите без него.';
         } else err.textContent = 'Не успяхме да изпратим поръчката. Опитайте отново или се обадете на ' + UM_PHONE + '.';
         err.hidden = false;
         return;
@@ -1365,7 +1375,24 @@ function renderOrderDone(code, disc) {
     </div>`;
   orderPanel.querySelector('#orderOk').addEventListener('click', () => closeModal(orderModal));
 }
-checkoutBtn.addEventListener('click', () => {
+/* продукт, който се е изчерпал, след като е влязъл в кошницата, се маха преди поръчката */
+function dropSoldOut() {
+  if (!UM_DATA.publicSelect) return Promise.resolve([]);
+  const wait = new Promise(done => setTimeout(() => done([]), 2500));      /* бавна връзка не спира поръчката: базата проверява пак при записа */
+  return Promise.race([UM_DATA.publicSelect('products', { columns: 'id,name,category', filters: [['sold_out', 'eq', 'true'], ['active', 'eq', 'true']], order: 'id.asc' }), wait]).then(out => {
+    const isOut = i => out.some(p => String(i.id).startsWith('p-' + p.id) || (!/^p-/.test(i.id) && (i.name === p.name || i.name === 'Ябълки ' + p.name)));
+    const gone = cart.filter(isOut);
+    if (gone.length) { cart = cart.filter(i => !isOut(i)); saveCart(); renderCart(); }
+    return Array.from(new Set(gone.map(i => i.name)));
+  }).catch(() => []);
+}
+let checkoutBusy = false;
+checkoutBtn.addEventListener('click', async () => {
+  if (!cart.length || checkoutBusy) return;
+  checkoutBusy = true;
+  const gone = await dropSoldOut();
+  checkoutBusy = false;
+  if (gone.length) umToast('🍎', (gone.length > 1 ? 'Изчерпани продукти: ' : 'Изчерпан продукт: ') + '<b>' + escHtml(gone.join(', ')) + '</b>. ' + (gone.length > 1 ? 'Махнахме ги' : 'Махнахме го') + ' от кошницата.');
   if (!cart.length) return;
   closeCart();
   renderOrderForm();
@@ -1420,6 +1447,73 @@ document.addEventListener('keydown', e => {
     if (orderModal.classList.contains('open')) closeModal(orderModal);
   }
 });
+
+/* ---------- ИЗЧЕРПАН ПРОДУКТ — „Уведоми ме“ ----------
+   Бутоните с data-notify (в магазина и в страницата на продукта) отварят малък прозорец: имейл или телефон.
+   Записва се през um_stock_subscribe; на имейлите базата пише сама, а телефоните излизат в панела („Чакат наличност“). */
+(function () {
+  let dlg = null;
+  function open(pid, name) {
+    if (dlg) dlg.remove();
+    dlg = document.createElement('dialog');
+    dlg.className = 'stock-dlg';
+    dlg.setAttribute('aria-labelledby', 'stockTitle');
+    dlg.innerHTML = `<button class="modal__close" type="button" data-x aria-label="Затвори">✕</button>
+      <form class="sub-modal__form order-form" novalidate>
+        <h3 id="stockTitle">Да ви уведомим ли, когато пак го има?</h3>
+        <p>Изчерпан продукт: <b>${escHtml(name)}</b>. Изберете как да ви кажем, че вече може да се поръча.</p>
+        <div class="order-form__switch" role="radiogroup" aria-label="Как да ви уведомим">
+          <label><input type="radio" name="by" value="email" checked /><span>С имейл</span></label>
+          <label><input type="radio" name="by" value="phone" /><span>По телефона</span></label>
+        </div>
+        <input type="email" name="email" placeholder="Вашият имейл" aria-label="Вашият имейл" autocomplete="email" maxlength="160" />
+        <input type="tel" name="phone" placeholder="Вашият телефон" aria-label="Вашият телефон" autocomplete="tel" maxlength="30" hidden />
+        <input type="text" name="website" class="order-form__hp" tabindex="-1" autocomplete="off" aria-hidden="true" />
+        <p class="order-form__error" role="alert" hidden></p>
+        <button type="submit" class="btn btn--primary">Уведомете ме</button>
+        <p class="stock-dlg__fine">Ползваме го само за това уведомяване, не за реклама. <a href="poveritelnost.html" target="_blank" rel="noopener">Поверителност</a></p>
+      </form>`;
+    document.body.appendChild(dlg);
+    const f = dlg.querySelector('form'), err = f.querySelector('.order-form__error'), btn = f.querySelector('[type="submit"]');
+    const say = m => { err.textContent = m; err.hidden = !m; };
+    const field = () => f.elements[f.by.value];
+    const done = (title, text) => {
+      dlg.innerHTML = `<div class="order-done" role="status"><span class="order-done__check">✓</span><h3 id="stockTitle">${title}</h3><p>${text}</p><button type="button" class="btn btn--primary" data-x>Добре</button></div>`;
+      dlg.querySelector('[data-x]').focus();
+    };
+    f.addEventListener('change', e => {
+      if (e.target.name !== 'by') return;
+      f.email.hidden = f.by.value !== 'email'; f.phone.hidden = f.by.value !== 'phone';
+      say(''); field().focus();
+    });
+    f.addEventListener('submit', e => {
+      e.preventDefault();
+      const by = f.by.value, v = field().value.trim(), shown = escHtml(v);
+      const ok = by === 'email' ? /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]{2,}$/.test(v) : /^\+?[\d ()/.-]+$/.test(v) && v.replace(/\D/g, '').length >= 9;
+      const wrong = by === 'email' ? 'Проверете имейла, изглежда непълен.' : 'Проверете телефона, изглежда непълен.';
+      if (!ok) { say(wrong); field().focus(); return; }
+      const saved = () => done('Записахме ви', by === 'email' ? `Щом „${escHtml(name)}“ е отново наличен, ще получите писмо на <b>${shown}</b>.` : `Щом „${escHtml(name)}“ е отново наличен, ще се свържем с вас на <b>${shown}</b>.`);
+      if (f.website.value) return saved();      /* капан за ботове */
+      say(''); btn.disabled = true;
+      (UM_DATA.rpc ? UM_DATA.rpc('um_stock_subscribe', { p_product: pid, p_contact: v }) : Promise.reject(new Error('off'))).then(r => {
+        if (r === 'ok') return saved();
+        if (r === 'available') return done('Вече е наличен', `Докато гледахте, „${escHtml(name)}“ се върна в магазина. Обновете страницата, за да го поръчате.`);
+        btn.disabled = false;
+        say(r === 'invalid' ? wrong : r === 'gone' ? 'Този продукт вече не се предлага.' : 'Не успяхме да ви запишем. Опитайте след малко или се обадете на ' + UM_PHONE + '.');
+      }).catch(() => { btn.disabled = false; say('Не успяхме да ви запишем. Опитайте след малко или се обадете на ' + UM_PHONE + '.'); });
+    });
+    const d = dlg;
+    d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-x]')) d.close(); });
+    d.addEventListener('close', () => { d.remove(); document.body.style.overflow = ''; });
+    d.showModal();
+    document.body.style.overflow = 'hidden';
+    f.email.focus();
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('[data-notify]');
+    if (b) open(b.dataset.notify, b.dataset.name);
+  });
+})();
 
 /* ---------- CONTACT — запитването се записва в базата ---------- */
 function umFakeSubmit(e) {
@@ -1508,7 +1602,7 @@ renderCart();
     var sel = document.getElementById('subVariety');
     if (sel) {
       var names = [];
-      document.querySelectorAll('.varieties__grid .variety[data-category="variety"] h3').forEach(function (h) {
+      document.querySelectorAll('.varieties__grid .variety[data-category="variety"]:not(.variety--out) h3').forEach(function (h) {
         var n = h.textContent.trim(); if (n && names.indexOf(n) < 0) names.push(n);
       });
       names.push('Микс от сортове');

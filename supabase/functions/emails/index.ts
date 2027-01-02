@@ -5,6 +5,7 @@
 //                                                    draft = още незапазена редакция на подсещането или празничното писмо (kind)
 //   waiting  {}          (само собственикът)       → кой предстои да получи благодарственото писмо, подсещането и празничното писмо и кога
 //   shipped  {}          (по график, на 10 минути през деня) → товарителницата до клиента, щом куриерът приеме пратката
+//   stock    {}          (по график, на 5 минути, само ако има чакащи) → изчерпан продукт е отново наличен: писмо до записалите се
 //   thanks   {}          (по график, веднъж на ден) → ваучер и писмо за клиентите с отзив от 5 звезди, които отдавна не са поръчвали
 //   reminder {}          (по график, веднъж на ден) → подсещане за клиентите, които отдавна не са поръчвали, със или без отзив
 //   holiday  {}          (по график, на 15 минути през деня) → празничният поздрав от избраната в панела дата, на части
@@ -19,6 +20,7 @@ import { imgOf, nameOf, renderInvite, renderVoucher } from "../_shared/t-reviews
 import { HOLIDAYS, holidayCampaign, holidayDefaults, holidayOptions, renderHoliday } from "../_shared/t-holiday.ts";
 import { REMINDER, reminderOptions, renderReminder } from "../_shared/t-reminder.ts";
 import { renderShipped } from "../_shared/t-shipped.ts";
+import { renderStock } from "../_shared/t-stock.ts";
 import { renderThanks } from "../_shared/t-thanks.ts";
 import { renderWithdrawal } from "../_shared/t-withdrawal.ts";
 
@@ -30,6 +32,7 @@ const SITE = "https://umarevska-yabalka.com/";
 const PER_RUN = 25;            // най-много писма от вид наведнъж
 /* Resend приема 100 писма на ден за всички сайтове в акаунта. Рекламните спират на 75, за да има място за потвържденията на поръчките. */
 const DAY_ROOM = 75;
+const STOCK_ROOM = 90;         // писмото „отново в наличност“ е поискано от клиента → може да ползва повече от дневния лимит
 const HOLIDAY_DAYS = 3;        // празничното писмо тръгва на избраната дата и продължава най-много още 2 дни
 const NOT_IN_SHOP = ["1771b64c-ecb6-4f8e-80bd-c0f5f8c4a76d"];   // коледната кутия не е в магазина (както в um-products.js)
 const KEEP_DAYS = 730;         // дневникът пази писмата 2 години (Политиката за поверителност)
@@ -72,10 +75,10 @@ async function candidates(fn: "um_thanks_candidates" | "um_reminder_candidates" 
 }
 const dueNow = (list: Candidate[], room: number) => list.filter((c) => (!c.due_at || Date.parse(c.due_at) <= Date.now()) && okEmail(c.email)).slice(0, Math.min(PER_RUN, room));
 /* колко рекламни писма още може да тръгнат днес (денят на Resend е по UTC) */
-async function roomToday() {
+async function roomToday(max = DAY_ROOM) {
   const { count, error } = await sb.from("email_log").select("id", { count: "exact", head: true }).gte("created_at", new Date().toISOString().slice(0, 10) + "T00:00:00Z");
   if (error) throw new Error("email_log: " + error.message);
-  return Math.max(0, DAY_ROOM - (count ?? 0));
+  return Math.max(0, max - (count ?? 0));
 }
 /* датата и часът в България */
 const sofia = (d = new Date()) => {
@@ -91,16 +94,21 @@ const unsubHeaders = (id: string) => ({
   "List-Unsubscribe": `<${URL_BASE}/functions/v1/emails?unsub=${id}>`,
   "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
 });
-/* първите три продукта от магазина, с адреса на страницата им */
-async function shopProducts() {
-  const [{ data }, js] = await Promise.all([
-    sb.from("products").select("id, name, category, image_url").eq("active", true).order("sort").limit(12),
-    fetch(SITE + "products-pages.js", { signal: AbortSignal.timeout(8000) }).then((r) => r.text()).catch(() => ""),
-  ]);
+/* адресът на страницата на продукт: готовата от списъка на сайта, а ако още няма такава — резервната */
+async function productPages() {
+  const js = await fetch(SITE + "products-pages.js", { signal: AbortSignal.timeout(8000) }).then((r) => r.text()).catch(() => "");
   let pages: any[] = [];
   try { pages = JSON.parse(js.match(/UM_PRODUCT_PAGES\s*=\s*(\[[\s\S]*?\]);/)?.[1] ?? "[]"); } catch (_e) { pages = []; }
+  return (id: string) => SITE + (pages.find((y) => String(y.id) === String(id))?.file || "produkt.html?id=" + encodeURIComponent(id));
+}
+/* първите три продукта от магазина, които могат да се поръчат */
+async function shopProducts() {
+  const [{ data }, pageOf] = await Promise.all([
+    sb.from("products").select("id, name, category, image_url").eq("active", true).eq("sold_out", false).order("sort").limit(12),
+    productPages(),
+  ]);
   return (data ?? []).filter((x: any) => !NOT_IN_SHOP.includes(x.id)).slice(0, 3).map((x: any) => ({
-    name: nameOf(x), img: imgOf(x), url: SITE + (pages.find((y) => String(y.id) === String(x.id))?.file || "produkt.html?id=" + encodeURIComponent(x.id)),
+    name: nameOf(x), img: imgOf(x), url: pageOf(x.id),
   }));
 }
 
@@ -179,6 +187,7 @@ const ACTIONS: Record<string, (x: Ctx) => Promise<object>> = {
         ...who, order_code: order.code, items, courier: "econt", number: "1051234567890", receiver: "Офис: Ловеч, Офис „Център“", packs: 1,
         cod_amount: total, price: 4.2, currency: "EUR", expected_at: new Date(Date.now() + 86400000).toISOString(), events: [],
       }),
+      stock: renderStock(list[0] ?? { name: "Натурален ябълков сок" }, imgOf(list[0] ?? {}), SITE + "#shop"),
       withdrawal: renderWithdrawal({ ...who, created_at: now, message: "Отказвам се от договора за покупка на:\n1 × Натурален ябълков сок\n\nПоръчка: UY-PRIMER\nИме: Мария Георгиева" }),
       invite: renderInvite(order, list.map((p) => ({ name: nameOf(p), img: imgOf(p), url: SITE })), review),
       voucher: renderVoucher(who, { code: "OTZIV-PRIMER7", percent: review.percent }),
@@ -217,6 +226,29 @@ const ACTIONS: Record<string, (x: Ctx) => Promise<object>> = {
         ok = await deliver(sb, { kind: "shipped", id, to: s.email, name: s.customer_name, order_id: s.order_id, shipment_id: s.shipment_id, key: "shipped-" + id, ...renderShipped(s) });
       } catch (e) { console.error(e); }
       if (ok) sent++; else failed++;
+    }
+    return { sent, failed };
+  },
+
+  /* изчерпан продукт е отново наличен: базата решава кой чака и откога е наличен (um_stock_candidates) */
+  async stock() {
+    if (!Deno.env.get("RESEND_API_KEY")) return { skipped: "no-key" };
+    if (!(await mailSettings(sb)).stock.enabled) return { skipped: "off" };
+    const { data, error } = await sb.rpc("um_stock_candidates");
+    if (error) throw new Error("um_stock_candidates: " + error.message);
+    const due = (data ?? []).filter((x: any) => okEmail(x.email)).slice(0, Math.min(PER_RUN, await roomToday(STOCK_ROOM)));
+    if (!due.length) return { sent: 0, failed: 0 };
+    const pageOf = await productPages();
+    let sent = 0, failed = 0;
+    for (const a of due) {
+      let ok = false;
+      const id = crypto.randomUUID();
+      try {
+        /* записът в дневника е уникален за записването → при две извиквания наведнъж второто не праща */
+        ok = await deliver(sb, { kind: "stock", id, to: a.email, alert_id: a.alert_id, key: "stock-" + id, ...renderStock(a, imgOf(a), pageOf(a.product_id)) });
+        if (ok) await sb.from("stock_alerts").update({ notified_at: new Date().toISOString() }).eq("id", a.alert_id);
+      } catch (e) { console.error(e); }
+      if (ok) sent++; else if (++failed >= 2 && !sent) break;      // стигнат лимит → не хабим опитите на останалите
     }
     return { sent, failed };
   },

@@ -166,3 +166,9 @@
 .rv-badge{display:inline-flex;align-items:center;gap:.5rem;margin:-.4rem 0 1rem;font-size:.92rem;font-weight:600;color:var(--muted)}
 .rv-badge b{color:var(--ink)}
 .rv-badge:hover span:last-child{text-decoration:underline}
+
+/* изчерпан продукт */
+.product__media.is-out img{filter:grayscale(.75) opacity(.72)}
+.product__media.is-out::after{content:"Изчерпан";position:absolute;left:1.1rem;top:1.1rem;padding:.5rem 1.05rem;border-radius:999px;background:var(--ink);color:#fff;font-size:.9rem;font-weight:800}
+.product__out{margin-bottom:1.1rem;color:#473f37}
+.product__order [data-notify]{width:100%;justify-content:center}
